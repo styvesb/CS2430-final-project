@@ -61,7 +61,7 @@ complete measurements.
 
 ## Repository Structure
 
-- `src/` — Data collection, dataset construction, predictors,
+- `./` — Data collection, dataset construction, predictors,
   baselines, and cache simulations.
 - `patches/` — Modifications to vLLM for routing and draft-state capture.
 - `results/` — Experimental measurements.
@@ -76,10 +76,10 @@ NumPy, and scikit-learn.
    and EAGLE-3 draft model weights.
 2. Apply the instrumentation patches in `patches/` to the
    corresponding vLLM source files.
-3. Run `src/collect_data.py` to generate routing and draft traces.
-4. Run `src/build_dataset_v2.py` to align traces and construct
+3. Run `./collect_data.py` to generate routing and draft traces.
+4. Run `./build_dataset_v2.py` to align traces and construct
    expert-demand labels.
-5. Run the training and evaluation scripts in `src/`.
+5. Run the training and evaluation scripts in `./`.
 
 **Note:** The scripts currently assume the original AWS project
 directory layout. Paths may need adjustment when running from

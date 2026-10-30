@@ -37,3 +37,7 @@ datasets/
 *.out
 *.toc
 *.synctex.gz
+
+# Local research dependencies and backups
+AngelSlim/
+*.backup
