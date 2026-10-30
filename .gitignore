@@ -1,0 +1,39 @@
+# Python
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Model weights
+models/
+*.safetensors
+*.bin
+*.pt
+*.pth
+
+# Large experimental traces
+raw_routing/
+draft_traces/
+
+# Generated datasets and predictions
+datasets/
+*.npz
+*.npy
+*.parquet
+
+# Logs and temporary files
+*.log
+*.tmp
+
+# Credentials
+*.pem
+.env
+.env.*
+
+# LaTeX build artifacts
+*.aux
+*.log
+*.out
+*.toc
+*.synctex.gz

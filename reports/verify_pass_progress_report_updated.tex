@@ -1,0 +1,222 @@
+\documentclass[10pt,letterpaper]{article}
+\usepackage[margin=0.82in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern,microtype}
+\usepackage{amsmath,amssymb,booktabs,array,tabularx,enumitem,xcolor,hyperref,fancyhdr,listings}
+\definecolor{harvard}{HTML}{A51C30}
+\definecolor{slate}{HTML}{334155}
+\hypersetup{colorlinks=true,linkcolor=harvard,urlcolor=harvard}
+\pagestyle{fancy}\fancyhf{}\lhead{\small CS2430 | Research progress}\rhead{\small October 29, 2026}\cfoot{\thepage}
+\setlength{\headheight}{13pt}\setlength{\parskip}{5pt}\setlength{\parindent}{0pt}
+\setlist[itemize]{leftmargin=1.5em,itemsep=2pt,topsep=3pt}
+\setlist[enumerate]{leftmargin=1.5em,itemsep=2pt,topsep=3pt}
+\lstset{basicstyle=\ttfamily\footnotesize,breaklines=true,columns=fullflexible,frame=single,framesep=5pt,rulecolor=\color{gray!35},showstringspaces=false}
+\newcommand{\status}[1]{\textcolor{harvard}{\textbf{#1}}}
+\begin{document}
+\begin{center}
+{\Large\bfseries Verify-Pass Residency}\\[3pt]
+{\large Using the Speculative Draft to Decide Which Experts Stay on the GPU}\\[7pt]
+{\normalsize Technical Progress Report --- Instrumentation, Prediction, and Residency Evaluation}\\[3pt]
+{\small CS2430: Advanced Computer Networks \quad | \quad October 29, 2026}\\[3pt]
+{\small Project proposal: Styves Barros Miranda, Andrew Jing, and Myriam Rahmoun}
+\end{center}
+\vspace{-6pt}\hrule\vspace{8pt}
+
+\section*{1. Executive summary}
+We are investigating whether information already computed by an EAGLE-3 speculative draft can predict which mixture-of-experts (MoE) experts a larger target model will need during its \emph{next verification pass}. The proposed systems use of these predictions is not just prefetching: it is to make better GPU expert-cache admission, retention, eviction, and transfer decisions when target-model weights are partly offloaded to CPU memory.
+
+\textbf{What works today.} We have a working BF16 \texttt{Qwen3-30B-A3B} target with an EAGLE-3 draft in vLLM 0.32.0, instrumented to capture both pre-verification draft hidden states and complete target expert-routing decisions, including evaluated speculative candidates. We causally aligned \textbf{756 verification passes from 11 requests}. A held-out evaluation (607 training passes, 149 test passes, split by request) shows that draft features improve expert-demand prediction over a frequency baseline, and that combining draft features with previous-pass routing improves prediction over either alone. In an offline pass-level cache simulation, limited prediction-guided replacements improve pre-verification residency recall relative to LRU: at capacity 16 experts/layer, \textbf{54.25\% versus 52.04\%} with up to two replacements per layer per pass.
+
+\textbf{What is not done.} These are \emph{offline, trace-driven residency results}, not a working expert-level GPU cache. We have not measured actual expert transfer costs, net memory traffic, predictor overhead, or end-to-end latency gains. The generic vLLM CPU offload remains distinct from the proposed expert-specific residency mechanism. The dataset is small (11 requests, two held out), and cache simulation uses a simplified within-pass recency update.
+
+\section*{2. Research question and proposed system}
+\textbf{Question.} Given the speculative draft's hidden states and proposed token sequence, can we predict the union of target experts that will be used in the upcoming verification pass accurately enough to improve GPU residency decisions under constrained GPU memory?
+
+In a fine-grained MoE, each token is routed to only a subset of experts per layer. When multiple speculative candidates are verified together, the target may need the \emph{union} of experts used by all those candidates---including candidates later rejected. If experts reside in CPU RAM, transferring poorly chosen experts can waste PCIe bandwidth and displace experts that will soon be needed.
+
+The intended design has three stages:
+\begin{enumerate}
+\item \textbf{Predict:} collect draft-side representations available before verification and train a lightweight head to estimate target per-layer expert usage for the verification batch.
+\item \textbf{Plan residency:} aggregate predicted expert needs across candidates; use scores to choose which experts to keep, admit, evict, or fetch, subject to a GPU-memory budget.
+\item \textbf{Evaluate:} compare prediction quality and simulated transfer/cache behavior against recency/frequency-based policies, previous-token routing, and an oracle with perfect future knowledge; only then attempt runtime integration.
+\end{enumerate}
+
+\textbf{Key methodological constraint:} the predictor must use only information available \emph{before} the target verification pass. Feeding it target hidden states or routing results from the same pass would leak the answer.
+
+\section*{3. Hardware, software, and models}
+\begin{tabularx}{\linewidth}{@{}p{0.28\linewidth}X@{}}\toprule
+Component & Configuration / observation\\\midrule
+Cloud & AWS EC2 \texttt{g6e.4xlarge}, Ohio (\texttt{us-east-2}); one NVIDIA L40S GPU, approximately 44.4 GiB usable VRAM, 16 vCPUs, 128 GiB system RAM\\
+Storage & Persistent 150 GiB EBS root volume; model files stored locally\\
+Software & Ubuntu deep-learning AMI; isolated Python virtual environment; vLLM \texttt{0.32.0}; PyTorch/CUDA stack supplied through installed dependencies\\
+Target model & \texttt{Qwen/Qwen3-30B-A3B}, BF16; 48 MoE layers, 128 routed experts per layer, top-8 experts per token; checkpoint approximately 56.9 GiB\\
+Draft model & \texttt{AngelSlim/Qwen3-a3B\_eagle3}; approximately 0.27 GiB checkpoint; EAGLE-3 auxiliary target layers reported as (2, 24, 45)\\
+Execution & Tensor parallelism 1; eager execution; one request at a time; maximum context 2,048; two speculative draft tokens per iteration\\
+Memory strategy & vLLM generic \texttt{cpu\_offload\_gb=30}; \texttt{gpu\_memory\_utilization=0.85}\\\bottomrule
+\end{tabularx}
+
+\textbf{Why this configuration.} The BF16 target is larger than the L40S's VRAM, so host-memory offloading makes it possible to test the real target and draft together. Logs reported approximately 30.18 GiB of CPU-offloaded parameters, 26.98 GiB model GPU memory during load, and 10.28 GiB GPU KV-cache allocation. The target loaded successfully and generated output. However, \texttt{cpu\_offload\_gb} does not by itself provide the per-expert cache management that our proposed system ultimately requires.
+
+\section*{4. Completed work, in chronological order}
+\begin{enumerate}
+\item \textbf{Provisioned and validated GPU instance.} Created the L40S EC2 environment, connected via SSH, established the project directory and Python environment, and verified GPU availability. Downloaded the full target and EAGLE-3 draft checkpoints.
+\item \textbf{Established working speculative inference.} Wrote \texttt{test\_eagle3.py} using vLLM's \texttt{LLM} interface, configured EAGLE-3 with two draft tokens, and generated 64 tokens from a short explanatory prompt. vLLM's speculative-decoding metrics were nonzero, confirming that the draft was active.
+\item \textbf{Enabled built-in routing output.} Added \texttt{aux\_output\_config=\{"enable\_return\_routed\_experts": True\}}. The returned \texttt{CompletionOutput.routed\_experts} array had shape \texttt{(77, 48, 8)} and was saved as \texttt{routing\_test.npy}. Inspection found expert IDs in \texttt{[0,127]}, no invalid IDs, and 93 distinct expert IDs in the first layer across the returned positions.
+\item \textbf{Inspected vLLM's routing-capture implementation.} Located \texttt{vllm/model\_executor/layers/fused\_moe/routed\_experts\_capturer.py} and the auxiliary-output worker/connector. The capturer writes router top-$k$ selections to a device buffer and exposes \texttt{snapshot\_routing\_data(num\_tokens)}. The worker's \texttt{prepare\_output()} snapshots that buffer for the current batch. The connector's \texttt{take\_output()} subsequently returns a prefix corresponding to accepted/committed rows.
+\item \textbf{Instrumented raw step-level capture.} Backed up the installed auxiliary-output worker as \texttt{worker.py.backup}, then inserted a temporary logging hook immediately before \texttt{PendingAuxOutput} construction. For each execution step, it saves a compressed \texttt{.npz} containing \texttt{routing}, \texttt{input\_ids}, \texttt{query\_start\_loc}, \texttt{request\_ids}, and \texttt{token\_starts}. Files are written under \texttt{raw\_routing/}.
+\item \textbf{Reran and analyzed the experiment.} Inference completed, the public tensor remained \texttt{(77,48,8)}, and the hook created 36 files. We inspected every file's shape, starting token position, and query offsets. All 35 post-prefill steps captured exactly three target positions.
+\item \textbf{Captured pre-verification EAGLE-3 features.} Instrumented the target-dependent autoregressive speculator's prefill and draft-generation paths to save two 2,048-dimensional hidden-state vectors per proposal, along with proposed token IDs, request IDs, and token positions, under \texttt{draft\_traces/}. BF16 tensors are converted to float before NumPy serialization. Trace filenames now use UUIDs.
+\item \textbf{Verified causal alignment.} Confirmed that EAGLE-3 proposal generation occurs after the preceding target verification and before the next target verification. Aligned each draft proposal with the next greater target token position for the same request, and asserted that the proposed token IDs match the subsequent verification batch's candidate IDs.
+\item \textbf{Collected and built a multi-request dataset.} Ran 10 additional prompts across diverse subjects alongside the original smoke-test request. Built \texttt{datasets/eagle3\_expert\_demand\_v2.npz} with 756 matched verification passes and per-layer union-of-experts labels.
+\item \textbf{Trained predictors and simulated residency.} Evaluated frequency-only, draft-only Ridge, history-only Ridge, and combined Ridge predictors with request-level holdout. Compared against pass-level LRU and tested a hybrid LRU policy with 2, 4, or 8 pre-verification prediction-guided replacements per layer.
+\end{enumerate}
+
+\section*{5. Initial instrumentation results (smoke test)}
+\subsection*{5.1 Summary of observed data}
+\begin{center}
+\begin{tabular}{@{}lr@{}}\toprule
+Measurement & Observed value\\\midrule
+Generated output tokens requested / reported & 64\\
+Prompt pass & 1 step $\times$ 14 positions\\
+Verification passes & 35 steps $\times$ 3 positions\\
+Total raw positions & $14+35\cdot3=119$\\
+Public returned routing positions & 77\\
+Extra raw positions vs. public output & $119-77=42$\\
+MoE layers / top-$k$ & 48 / 8\\
+Raw expert-selection entries & $119\cdot48\cdot8=45{,}696$\\
+Public expert-selection entries & $77\cdot48\cdot8=29{,}568$\\\bottomrule
+\end{tabular}
+\end{center}
+
+All raw verification steps had \texttt{query\_start\_loc=[0,3]} and a routing tensor of shape \texttt{(3,48,8)}. The prompt step had \texttt{query\_start\_loc=[0,14]} and shape \texttt{(14,48,8)}. Example step metadata:
+\begin{lstlisting}
+Step 00: shape=(14,48,8), token_starts=[0],  query_offsets=[0,14]
+Step 01: shape=(3,48,8),  token_starts=[14], query_offsets=[0,3]
+Step 02: shape=(3,48,8),  token_starts=[17], query_offsets=[0,3]
+Step 03: shape=(3,48,8),  token_starts=[19], query_offsets=[0,3]
+Step 04: shape=(3,48,8),  token_starts=[20], query_offsets=[0,3]
+...
+Step 35: shape=(3,48,8),  token_starts=[76], query_offsets=[0,3]
+\end{lstlisting}
+
+\subsection*{5.2 Interpretation and limits}
+The three-position batch size matches the configuration of two speculative tokens plus the current target position. The next step's starting position sometimes advances by only one or two positions despite the preceding three-position target evaluation. This is \emph{consistent with} some draft candidates not being committed. Crucially, raw routing is captured before the connector's accepted-row filtering, so it should retain the router decisions made for all evaluated candidates in each verification batch.
+
+\textbf{Do not equate the 42 extra raw positions with 42 individually rejected draft tokens.} Raw-versus-public counts can also reflect overlapping positions, output shifting, and boundary conventions. We have not yet reconstructed an exact per-step accepted/rejected mask. Likewise, 77 returned routing rows do not trivially equal 14 prompt tokens plus 64 generated tokens (78), so the off-by-one/token-shift convention needs to be checked explicitly. These issues do not negate the raw-capture result, but they matter for correct labels and evaluation.
+
+\subsection*{5.3 Runtime observations (single smoke test)}
+The second run generated 64 tokens at an observed output rate of approximately 3.29 tokens/s (about 19.5 s of request processing). vLLM reported speculative-decoding statistics at an intermediate logging interval: mean acceptance length 1.80, 16 accepted draft tokens out of 40 drafted, and 40\% average draft acceptance rate. \textbf{These statistics are from a short/intermediate reporting window, not a final acceptance-rate benchmark.} No non-speculative baseline, repeated trials, latency distribution, or cache-transfer measurement has been collected; thus no speedup claim is warranted.
+
+\section*{6. How the current instrumentation works}
+The relevant data flow is:
+\begin{center}
+\fbox{\parbox{0.92\linewidth}{\centering
+Target MoE routers select top-8 experts per evaluated token/layer
+$\downarrow$\\
+\texttt{RoutedExpertsCapturer.device\_buffer} (GPU)
+$\downarrow$\\
+\texttt{prepare\_output(): snapshot\_routing\_data(num\_rows)}
+$\downarrow$\\
+\textbf{Our hook saves all step rows and alignment metadata} to \texttt{raw\_routing/*.npz}
+$\downarrow$\\
+Standard auxiliary-output connector filters to committed/accepted rows
+$\downarrow$\\
+Public \texttt{CompletionOutput.routed\_experts}
+}}
+\end{center}
+
+The added hook calls \texttt{snapshot\_routing\_data(num\_rows)}, copies the tensor to CPU, and saves it with \texttt{numpy.savez\_compressed}. It does not intentionally alter the selected experts or acceptance decisions. Nevertheless, the synchronous GPU-to-CPU copy and compression can affect runtime; \textbf{timings with this hook must not be used as clean performance measurements}. The initial hook used directory-count filenames; the current tracing implementation uses UUID filenames. However, the collector still needs explicit run IDs, support for concurrent requests, and nonblocking/buffered writes. Trace collection incurs synchronous GPU-to-CPU copies and compression.
+
+\section*{7. Causally aligned prediction dataset}
+We instrumented the EAGLE-3 proposer to record two hidden-state vectors of width 2,048, with shape \texttt{(2,2048)} per proposal. Raw target verification routing has shape \texttt{(3,48,8)}: three evaluated token positions, 48 MoE layers, and eight selected experts per position and layer. We form a binary label \texttt{Y} of shape \texttt{(48,128)} indicating the \emph{union} of distinct experts required within each layer over the entire verification pass. Thus a rejected candidate still contributes to demand if the target evaluated it.
+
+A key alignment detail is that the draft proposal's \texttt{token\_starts} does \emph{not} equal the corresponding next verification's position. For each request, we match a proposal to the next target step at a strictly greater token position, then assert that the two proposed token IDs equal target input IDs at positions 1 and 2 of that three-position verification batch. We inspected the vLLM execution order to verify that these draft features exist before the associated target routing is computed. The previous-pass history mask uses only preceding verification passes from the same request and resets to zero at each request boundary.
+
+\begin{center}
+\begin{tabular}{@{}lr@{}}\toprule
+Dataset property & Value\\\midrule
+Requests & 11\\
+Recorded draft / target step traces & 767 / 767\\
+Matched verification passes & 756\\
+Unmatched terminal draft proposals & 11\\
+Draft features \texttt{X} & \texttt{(756,2,2048)}\\
+Demand labels \texttt{Y} & \texttt{(756,48,128)}\\
+Raw routing & \texttt{(756,3,48,8)}\\
+Mean distinct experts per layer/pass & 16.11\\
+Training / held-out test passes & 607 / 149\\
+Training / held-out test requests & 9 / 2\\\bottomrule
+\end{tabular}
+\end{center}
+
+The 10 additional prompts span networking, programming, history, machine learning, mathematics, creative writing, biology, economics, language, and ethics. The current builder assumes one request per trace and uses a quadratic search for the next verification step; it is suitable for this pilot but should be generalized and optimized for larger collections. Splitting by request prevents adjacent passes from the same request appearing on both sides of the train/test split, but the small number of requests limits generalization claims.
+
+\section*{8. Expert-demand prediction results}
+We train Ridge regression (\texttt{alpha=100}, \texttt{solver=lsqr}) on 607 training passes and evaluate on 149 passes from two held-out requests. Draft-only features concatenate the two hidden states into 4,096 dimensions; history-only features flatten the previous pass's \texttt{(48,128)} binary expert-demand mask into 6,144 dimensions. The combined model concatenates both feature sets. Feature standardization is fit on training data only. Each model produces a score for each layer/expert pair; we select the top $K$ experts separately for each layer.
+
+\textbf{Metric.} Pre-pass expert-demand recall is the number of distinct required layer/expert pairs covered by the selected resident set, divided by the total number of distinct required layer/expert pairs over the test passes. It does not account for the cost of loading the selected experts.
+
+\begin{center}
+\begin{tabular}{@{}lrrrr@{}}\toprule
+Policy / predictor & $K=8$ & $K=16$ & $K=24$ & $K=32$\\\midrule
+Frequency-only (training-set popularity) & 19.05\% & 34.28\% & 47.38\% & 57.95\%\\
+Draft-only Ridge & 28.95\% & 46.36\% & 57.82\% & 66.33\%\\
+History-only Ridge & 24.26\% & 40.75\% & 52.83\% & 61.71\%\\
+\textbf{Draft + history Ridge} & \textbf{30.64\%} & \textbf{49.37\%} & \textbf{61.61\%} & \textbf{70.13\%}\\
+Pass-level LRU (stateful baseline) & 27.70\% & 52.04\% & 65.44\% & 75.10\%\\\bottomrule
+\end{tabular}
+\end{center}
+
+The draft-only model improves top-16 recall by \textbf{12.08 percentage points} over frequency-only prediction (46.36\% versus 34.28\%). Combining draft and history improves top-16 recall by \textbf{8.62 points} over history-only Ridge (49.37\% versus 40.75\%) and by 3.01 points over draft-only Ridge. These are promising indications of complementary predictive information, \emph{not} evidence of runtime acceleration. In particular, stateful LRU still outperforms the combined learned predictor at $K=16,24,32$. The same regularization and standardization approach was used across models without separate tuning, so these comparisons should be treated as exploratory.
+
+\section*{9. Prediction-guided residency simulation}
+We implemented an offline, capacity-constrained, pass-level cache simulator. Each layer maintains an independent LRU cache, initially empty at the start of each held-out request. Immediately before verification, a hybrid policy may exchange up to $B$ currently resident experts for nonresident experts with higher combined-model scores. The simulator counts required experts already resident \emph{after} these speculative exchanges and \emph{before} verification. It then updates the cache from the actual demand set. The current implementation uses sorted expert IDs to order within-pass recency updates; this is an arbitrary tie-break, not the real order of expert accesses.
+
+\begin{center}
+\begin{tabular}{@{}lrrrr@{}}\toprule
+Capacity per layer & LRU ($B=0$) & Hybrid $B=2$ & Hybrid $B=4$ & Hybrid $B=8$\\\midrule
+8 & 27.70\% & 31.16\% & \textbf{31.67\%} & 30.04\%\\
+16 & 52.04\% & \textbf{54.25\%} & 53.86\% & 50.59\%\\
+24 & 65.44\% & \textbf{67.29\%} & 66.45\% & 63.14\%\\
+32 & 75.10\% & \textbf{75.99\%} & 74.73\% & 71.57\%\\\bottomrule
+\end{tabular}
+\end{center}
+
+At capacity 16, allowing up to two prediction-guided exchanges per layer per pass improves recall by \textbf{2.21 percentage points} relative to LRU (54.25\% versus 52.04\%). At capacity 8, four exchanges improve recall by 3.97 points. More aggressive replacement is often harmful: at capacity 16, eight exchanges yield 50.59\%, below pure LRU's 52.04\%. The replacement budget was explored on the same held-out requests, so the best-performing budget should not be presented as independently validated or tuned on a separate validation set.
+
+\textbf{Crucial systems limitation.} The simulator assumes recommended experts can be brought into GPU residency before verification without charging for transfers, bandwidth contention, or predictor computation. A speculative exchange can increase pre-pass hits while also increasing total data movement; consequently, recall improvement alone cannot establish lower memory traffic or latency. Hybrid and LRU policies also evolve different cache states after replacement, so the reported differences reflect both immediate replacement and subsequent state evolution.
+
+\section*{10. Limitations and next experiments}
+\begin{enumerate}
+\item \textbf{Account for transfer costs.} Count speculative loads, useful versus unnecessary loads, demand misses avoided, evictions, and total expert bytes transferred. Evaluate net traffic and a range of PCIe bandwidth/latency assumptions rather than recall alone.
+\item \textbf{Improve simulator fidelity.} Replay actual token-level expert access order rather than sorted within-pass expert IDs; specify whether misses can trigger intra-pass loads and how speculative residency changes future cache state. Add an oracle and capacity-matched recency/frequency baselines.
+\item \textbf{Expand and separate evaluation workloads.} Collect substantially more independent prompts and lengths, and reserve a separate validation set for hyperparameters and replacement budgets. Measure variation across requests and seeds, not just aggregate recall.
+\item \textbf{Study cost-aware replacement.} Use confidence, expected avoided misses, and estimated transfer costs to decide whether and how many experts to exchange. Compare draft-only, history-only, and combined scores in the same hybrid policy to isolate the incremental benefit of draft information.
+\item \textbf{Move toward runtime integration.} Investigate a genuine per-expert CPU/GPU cache or weight-provider mechanism, measure predictor overhead and actual PCIe traffic, and only then benchmark end-to-end inference latency. Generic vLLM CPU offload is not a substitute for this mechanism.
+\item \textbf{Harden collection.} Add run IDs, robust handling of multiple simultaneous requests, and nonblocking trace collection. Validate token/acceptance boundary conventions and ensure instrumentation is disabled for performance measurements.
+\end{enumerate}
+
+\section*{11. Reproducibility notes}
+\textbf{Core inference settings:}
+\begin{lstlisting}[language=Python]
+llm = LLM(
+    model="models/qwen3-target",
+    trust_remote_code=True,
+    tensor_parallel_size=1,
+    enforce_eager=True,
+    dtype="bfloat16",
+    cpu_offload_gb=30,
+    gpu_memory_utilization=0.85,
+    max_model_len=2048,
+    max_num_seqs=1,
+    aux_output_config={"enable_return_routed_experts": True},
+    speculative_config={
+        "method": "eagle3",
+        "model": "models/eagle3-draft",
+        "num_speculative_tokens": 2,
+    },
+)
+\end{lstlisting}
+\textbf{Artifacts on the EC2 instance:} \texttt{test\_eagle3.py}, \texttt{collect\_data.py}, \texttt{build\_dataset\_v2.py}, \texttt{train\_linear.py}, \texttt{compare\_predictors.py}, \texttt{evaluate\_frequency.py}, \texttt{evaluate\_lru\_test.py}, \texttt{save\_predictions.py}, and \texttt{evaluate\_hybrid.py}; \texttt{raw\_routing/} and \texttt{draft\_traces/}; \texttt{datasets/eagle3\_expert\_demand\_v2.npz}, \texttt{datasets/eagle3\_expert\_demand\_with\_history.npz}, and \texttt{datasets/combined\_predictions\_test.npz}. The installed vLLM auxiliary-output worker and EAGLE-3 speculator were patched locally, with backups retained. These runtime files have not been attached to this report; numerical results are based on the observed command outputs.
+
+\textbf{Bottom line.} We have advanced from raw target routing capture to \emph{causally aligned draft-to-target prediction} and an initial \emph{prediction-guided residency policy}. Draft features contain predictive information beyond global popularity, and selective prediction-guided cache exchanges improve simulated pre-verification residency recall over LRU on two held-out requests. The next decisive question is whether these gains survive realistic expert transfer costs and broader evaluation.
+\end{document}

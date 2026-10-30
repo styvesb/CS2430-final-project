@@ -1,0 +1,18 @@
+--- a/v1/worker/gpu/spec_decode/target_dependent_ar/speculator.py
++++ b/v1/worker/gpu/spec_decode/target_dependent_ar/speculator.py
+@@ -368,10 +368,13 @@
+ 
+             trace_dir = os.path.expanduser("~/cs2430-project/draft_traces")
+             os.makedirs(trace_dir, exist_ok=True)
+-            trace_id = len(os.listdir(trace_dir))
++            import uuid
++            trace_id = uuid.uuid4().hex
+ 
+             np.savez_compressed(
+-                os.path.join(trace_dir, f"draft_{trace_id:06d}.npz"),
++                os.path.join(trace_dir, f"draft_{trace_id}.npz"),
++                request_ids=np.asarray(input_batch.req_ids[:num_reqs]),
++                token_starts=input_batch.num_computed_tokens_np[:num_reqs].copy(),
+                 features=np.stack([
+                     self._cs2430_features[i]
+                     for i in range(num_speculative_tokens)
