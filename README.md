@@ -69,21 +69,233 @@ complete measurements.
 
 ## Reproducing the Experiments
 
-The experiments use Python 3.14, vLLM 0.32.0, PyTorch,
-NumPy, and scikit-learn.
+All commands below assume you are in the repository root, with a
+compatible Python environment activated. The experiments were developed
+using Python 3.14, vLLM 0.32.0, PyTorch, NumPy, and scikit-learn on an
+NVIDIA L40S (48 GB).
 
-1. Set up a compatible vLLM environment and obtain the target
-   and EAGLE-3 draft model weights.
-2. Apply the instrumentation patches in `patches/` to the
-   corresponding vLLM source files.
-3. Run `./collect_data.py` to generate routing and draft traces.
-4. Run `./build_dataset_v2.py` to align traces and construct
-   expert-demand labels.
-5. Run the training and evaluation scripts in `./`.
+The model weights and collected datasets are not included in this
+repository. The scripts use paths relative to the repository root.
 
-**Note:** The scripts currently assume the original AWS project
-directory layout. Paths may need adjustment when running from
-this repository. The dataset and model weights are not included.
+### 1. Set up the environment
+
+Install vLLM 0.32.0 and scikit-learn in a compatible environment.
+The exact PyTorch/CUDA installation depends on your GPU.
+
+Obtain the Qwen3-30B-A3B target and compatible EAGLE-3 draft weights,
+and arrange them as:
+
+```text
+models/
+├── qwen3-target/
+└── eagle3-draft/
+```
+
+`collect_data.py` expects these paths and uses a single GPU,
+30 GB of CPU offloading, and two speculative draft tokens per pass.
+
+### 2. Apply the vLLM instrumentation patches
+
+The patches are based on the official vLLM `v0.32.0` release.
+They capture draft hidden states and target expert-routing decisions.
+
+Run from the repository root:
+
+```bash
+export CS2430_TRACE_DIR="$(pwd)"
+
+VLLM_DIR="$(python -c 'import vllm, pathlib; print(pathlib.Path(vllm.__file__).parent)')"
+
+cd "$VLLM_DIR"
+patch --dry-run -p1 < "$CS2430_TRACE_DIR/patches/worker.patch"
+patch --dry-run -p1 < "$CS2430_TRACE_DIR/patches/speculator.patch"
+patch -p1 < "$CS2430_TRACE_DIR/patches/worker.patch"
+patch -p1 < "$CS2430_TRACE_DIR/patches/speculator.patch"
+cd "$CS2430_TRACE_DIR"
+```
+
+If either dry-run check fails, verify that the installed vLLM
+source matches version 0.32.0 and has not already been modified.
+
+The patches write traces into `raw_routing/` and `draft_traces/`
+under `CS2430_TRACE_DIR`. If the variable is unset, they use
+the process's current working directory.
+
+**Important:** These patches are for data collection, not a
+complete online expert-residency implementation.
+
+### 3. Collect draft and target traces
+
+```bash
+python collect_data.py
+```
+
+This runs ten prompts through the target model with EAGLE-3
+speculative decoding. Patched vLLM writes:
+
+- `draft_traces/draft_*.npz`: draft hidden states, proposed tokens,
+  request IDs, and token positions.
+- `raw_routing/step_*.npz`: target expert routing, input tokens,
+  request IDs, and token positions.
+
+The target routing traces include experts used for speculative
+candidates, even when those candidates are subsequently rejected.
+
+The current collector assumes one request per trace. Avoid mixing
+traces from unrelated runs in the same directories.
+
+### 4. Build the aligned expert-demand dataset
+
+```bash
+python build_dataset_v2.py
+```
+
+Output:
+
+```text
+datasets/eagle3_expert_demand_v2.npz
+```
+
+The script matches each draft proposal to its subsequent target
+verification using request IDs, token positions, and token IDs.
+
+The dataset contains:
+
+| Field | Shape | Description |
+|---|---|---|
+| `X` | `(N, 2, 2048)` | Two draft hidden-state vectors |
+| `Y` | `(N, 48, 128)` | Binary expert-demand labels |
+| `routing` | `(N, 3, 48, 8)` | Target routing for three verification positions |
+| `request_ids` | `(N,)` | Request identifiers |
+
+The labels indicate whether each expert was needed anywhere
+in the verification pass.
+
+### 5. Build previous-pass history features
+
+```bash
+python build_history.py
+```
+
+Output:
+
+```text
+datasets/eagle3_expert_demand_with_history.npz
+```
+
+This adds a `history` array of shape `(N, 48, 128)`.
+Each example receives the preceding verification pass's demand
+mask from the same request. The first pass of each request
+receives an all-zero mask.
+
+### 6. Evaluate the frequency baseline
+
+```bash
+python evaluate_frequency.py
+```
+
+This ranks experts by their frequency in the training requests
+and measures expert-demand recall at capacities 8, 16, 24,
+and 32 experts per layer.
+
+### 7. Train and evaluate the draft-only predictor
+
+```bash
+python train_linear.py
+```
+
+This trains a Ridge regression model using the draft hidden states
+and reports expert-demand recall@K.
+
+The model uses `alpha=100.0`, `solver="lsqr"`, and standardized
+features. It is trained and evaluated in memory; the script
+does not save model weights.
+
+### 8. Evaluate pass-level LRU
+
+```bash
+python evaluate_lru_test.py
+```
+
+This evaluates a per-layer LRU residency policy on held-out
+requests. Recall is measured **before** each verification pass,
+and the cache is updated afterward.
+
+### 9. Compare draft and history predictors
+
+```bash
+python compare_predictors.py
+```
+
+This compares three Ridge predictors:
+
+- Draft hidden states only.
+- Previous-pass expert-demand history only.
+- Draft hidden states combined with history.
+
+The reported experiment splits requests by sorted request ID,
+using the first nine requests for training and the final two
+for testing. It contains 607 training passes and 149 test passes.
+
+### 10. Save predictions for the residency simulation
+
+```bash
+python save_predictions.py
+```
+
+Output:
+
+```text
+datasets/combined_predictions_test.npz
+```
+
+This stores the combined predictor's scores and the held-out
+expert-demand labels for the hybrid residency experiment.
+
+### 11. Evaluate prediction-guided LRU
+
+```bash
+python evaluate_hybrid.py
+```
+
+This evaluates LRU alone and hybrid policies that replace up
+to 2, 4, or 8 resident experts per layer with higher-scoring
+predicted experts before verification.
+
+The simulation measures pre-pass expert-demand recall. It does
+not model transfer latency, PCIe bandwidth, or predictor overhead.
+
+### Script reference
+
+| Script | Purpose |
+|---|---|
+| `collect_data.py` | Run speculative decoding and collect traces |
+| `build_dataset_v2.py` | Align draft and target traces |
+| `build_history.py` | Construct previous-pass demand features |
+| `evaluate_frequency.py` | Frequency baseline |
+| `train_linear.py` | Draft-only Ridge predictor |
+| `evaluate_lru_test.py` | Held-out pass-level LRU baseline |
+| `compare_predictors.py` | Compare draft, history, and combined predictors |
+| `save_predictions.py` | Generate held-out prediction scores |
+| `evaluate_hybrid.py` | Simulate prediction-guided LRU replacement |
+| `test_eagle3.py` | Initial speculative decoding smoke test |
+| `test_eagle3_baseline.py` | Earlier baseline smoke test |
+| `build_dataset.py` | Earlier trace-alignment prototype |
+| `baseline_lru.py` | Earlier token-level LRU experiment |
+| `baseline_pass_lru.py` | Earlier pass-level LRU experiment |
+| `patch_draft_capture.py` | Earlier instrumentation helper |
+
+### Reproducibility notes
+
+- The original reported dataset contains 756 aligned verification
+  passes from 11 requests. The included collector currently runs
+  ten prompts, so a fresh collection may not reproduce the exact
+  reported sample counts or percentages.
+- The train/test split is request-based, not a random pass split.
+- The evaluation scripts assume at least eleven distinct requests.
+- Models, raw traces, and generated datasets are excluded from Git.
+- The current residency policies are evaluated offline. No
+  end-to-end inference speedup has been established.
 
 ## Current Limitations
 

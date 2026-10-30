@@ -1,18 +1,55 @@
 --- a/v1/worker/gpu/spec_decode/target_dependent_ar/speculator.py
 +++ b/v1/worker/gpu/spec_decode/target_dependent_ar/speculator.py
-@@ -368,10 +368,13 @@
+@@ -361,6 +361,28 @@
+         )
+         self.on_multi_step_decode_end(num_reqs)
  
-             trace_dir = os.path.expanduser("~/cs2430-project/draft_traces")
-             os.makedirs(trace_dir, exist_ok=True)
--            trace_id = len(os.listdir(trace_dir))
++        # CS2430_DRAFT_CAPTURE: save one record per proposal.
++        if not dummy_run and hasattr(self, "_cs2430_features"):
++            import os
++            import numpy as np
++
++            trace_dir = os.path.join(os.path.expanduser(os.environ.get("CS2430_TRACE_DIR", os.getcwd())), "draft_traces")
++            os.makedirs(trace_dir, exist_ok=True)
 +            import uuid
 +            trace_id = uuid.uuid4().hex
- 
-             np.savez_compressed(
--                os.path.join(trace_dir, f"draft_{trace_id:06d}.npz"),
++
++            np.savez_compressed(
 +                os.path.join(trace_dir, f"draft_{trace_id}.npz"),
 +                request_ids=np.asarray(input_batch.req_ids[:num_reqs]),
 +                token_starts=input_batch.num_computed_tokens_np[:num_reqs].copy(),
-                 features=np.stack([
-                     self._cs2430_features[i]
-                     for i in range(num_speculative_tokens)
++                features=np.stack([
++                    self._cs2430_features[i]
++                    for i in range(num_speculative_tokens)
++                ], axis=1),
++                draft_tokens=self.draft_tokens[:num_reqs].detach().cpu().numpy(),
++            )
++            self._cs2430_features.clear()
++
+         return self.draft_tokens[:num_reqs]
+ 
+     @torch.inference_mode()
+@@ -461,6 +483,11 @@
+             )
+ 
+         sample_hidden_states = last_hidden_states[last_token_indices]
++        # CS2430_DRAFT_CAPTURE: first speculative token's representation.
++        if not hasattr(self, "_cs2430_features"):
++            self._cs2430_features = {}
++        self._cs2430_features[0] = sample_hidden_states.detach().float().cpu().numpy().copy()
++
+         self.draft_tokens[:num_reqs, 0] = self.sample_draft(
+             sample_hidden_states,
+             sample_src_positions,
+@@ -644,6 +671,11 @@
+         # Sample the draft tokens.
+         sample_hidden_states = last_hidden_states[:num_reqs]
+         sample_src_positions = self.sample_src_positions[:num_reqs]
++        # CS2430_DRAFT_CAPTURE: subsequent speculative representation.
++        self._cs2430_features[int(self.current_draft_step.item())] = (
++            sample_hidden_states.detach().float().cpu().numpy().copy()
++        )
++
+         draft_tokens = self.sample_draft(
+             sample_hidden_states,
+             sample_src_positions,

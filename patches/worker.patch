@@ -1,16 +1,26 @@
 --- a/distributed/aux_output_connector/worker.py
 +++ b/distributed/aux_output_connector/worker.py
-@@ -148,10 +148,11 @@
-         import numpy as np
-         trace_dir = os.path.expanduser("~/cs2430-project/raw_routing")
-         os.makedirs(trace_dir, exist_ok=True)
--        trace_id = len(os.listdir(trace_dir))
+@@ -143,6 +143,23 @@
+         request_ids = list(input_batch.req_ids)
+         query_start_loc = input_batch.query_start_loc_np[: len(request_ids) + 1]
+         num_rows = int(query_start_loc[-1])
++        # CS2430: Save raw per-step routing, including speculative candidates.
++        import os
++        import numpy as np
++        trace_dir = os.path.join(os.path.expanduser(os.environ.get("CS2430_TRACE_DIR", os.getcwd())), "raw_routing")
++        os.makedirs(trace_dir, exist_ok=True)
 +        import uuid
 +        trace_id = uuid.uuid4().hex
-         raw_routing = self._capturer.snapshot_routing_data(num_rows)
-         np.savez_compressed(
--            os.path.join(trace_dir, f"step_{trace_id:06d}.npz"),
++        raw_routing = self._capturer.snapshot_routing_data(num_rows)
++        np.savez_compressed(
 +            os.path.join(trace_dir, f"step_{trace_id}.npz"),
-             routing=raw_routing.cpu().numpy(),
-             input_ids=input_batch.input_ids[:num_rows].detach().cpu().numpy(),
-             query_start_loc=query_start_loc.copy(),
++            routing=raw_routing.cpu().numpy(),
++            input_ids=input_batch.input_ids[:num_rows].detach().cpu().numpy(),
++            query_start_loc=query_start_loc.copy(),
++            request_ids=np.asarray(request_ids),
++            token_starts=input_batch.num_computed_tokens_np.copy(),
++        )
++
+         pending_output = PendingAuxOutput(
+             connector=self,
+             request_ids=request_ids,
