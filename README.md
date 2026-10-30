@@ -91,6 +91,7 @@ models/
 └── eagle3-draft/
 ```
 
+```bash
 cd ~/cs2430-project
 
 # Download the Qwen3-30B-A3B target model
@@ -100,6 +101,7 @@ hf download Qwen/Qwen3-30B-A3B \
 # Download the EAGLE-3 draft model
 hf download AngelSlim/Qwen3-a3B_eagle3 \
     --local-dir models/eagle3-draft
+```
 
 `collect_data.py` expects these paths and uses a single GPU,
 30 GB of CPU offloading, and two speculative draft tokens per pass.
