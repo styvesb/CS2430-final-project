@@ -1,4 +1,5 @@
 from pathlib import Path
+import argparse
 import numpy as np
 
 def load_records(directory, prefix):
@@ -24,8 +25,26 @@ def load_records(directory, prefix):
 
     return records
 
-drafts = load_records("draft_traces", "draft_")
-routes = load_records("raw_routing", "step_")
+parser = argparse.ArgumentParser()
+parser.add_argument(
+    "--run-dir",
+    type=Path,
+    default=None,
+    help="Experiment directory containing draft_traces/ and raw_routing/",
+)
+args = parser.parse_args()
+
+run_dir = args.run_dir
+draft_dir = run_dir / "draft_traces" if run_dir else Path("draft_traces")
+route_dir = run_dir / "raw_routing" if run_dir else Path("raw_routing")
+output_path = (
+    run_dir / "eagle3_expert_demand_v2.npz"
+    if run_dir
+    else Path("datasets/eagle3_expert_demand_v2.npz")
+)
+
+drafts = load_records(draft_dir, "draft_")
+routes = load_records(route_dir, "step_")
 
 X, Y, R, request_ids = [], [], [], []
 matched = 0
@@ -78,10 +97,10 @@ for key in sorted(drafts):
 
 assert matched > 0, "No matching verification passes found"
 
-Path("datasets").mkdir(exist_ok=True)
+output_path.parent.mkdir(parents=True, exist_ok=True)
 
 np.savez_compressed(
-    "datasets/eagle3_expert_demand_v2.npz",
+    output_path,
     X=np.stack(X),
     Y=np.stack(Y),
     routing=np.stack(R),

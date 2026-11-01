@@ -323,3 +323,37 @@ not model transfer latency, PCIe bandwidth, or predictor overhead.
 - Develop a transfer-cost-aware residency policy.
 - Expand evaluation to more diverse workloads.
 - Evaluate runtime overhead and actual expert movement.
+
+## Experiment-specific trace collection
+
+Our vLLM instrumentation patches support the `CS2430_TRACE_DIR`
+environment variable, allowing each experiment to use separate traces.
+
+Example:
+
+    mkdir -p experiments/run_002
+    export CS2430_TRACE_DIR="$PWD/experiments/run_002"
+    python collect_data.py
+
+Traces are saved under `experiments/run_002/draft_traces/`
+and `experiments/run_002/raw_routing/`.
+
+Build the aligned dataset:
+
+    python build_dataset_v2.py --run-dir experiments/run_002
+
+Output: `experiments/run_002/eagle3_expert_demand_v2.npz`.
+
+Without `--run-dir`, the builder retains its original paths.
+
+### Regression test
+
+The updated builder reproduced the original dataset:
+767 draft traces, 767 target traces, 756 matched verification
+passes, and 11 skipped passes.
+
+All four arrays (`X`, `Y`, `routing`, and `request_ids`)
+were verified to be identical to the original dataset.
+
+The environment variable must be exported before launching vLLM
+so that its worker processes inherit the configuration.
