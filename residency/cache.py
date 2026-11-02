@@ -1,0 +1,93 @@
+"""Fixed-allocation expert storage. Policy lives in scheduler.py."""
+from __future__ import annotations
+
+import torch
+
+
+class TorchExpertStore:
+    """Own CPU weights and fixed device slots; never allocate GPU weights on load.
+
+    weights maps (layer, expert) to tuples of identically shaped tensors.
+    CPU sources must remain immutable for the lifetime of this store. Pinning
+    copies pageable sources once, and preserves already pinned allocations.
+    device='cpu' is explicitly supported for correctness tests only.
+    """
+
+    def __init__(self, weights, budget_bytes, *, device="cuda", pin_memory=True):
+        if not weights:
+            raise ValueError("No expert weights")
+        self.device = torch.device(device)
+        sample = next(iter(weights.values()))
+        if not sample:
+            raise ValueError("Empty expert")
+        layout = [(tuple(t.shape), t.dtype) for t in sample]
+        for key, tensors in weights.items():
+            if (len(key) != 2 or any(type(i) is not int or i < 0 for i in key)
+                    or [(tuple(t.shape), t.dtype) for t in tensors] != layout
+                    or any(t.device.type != "cpu" for t in tensors)):
+                raise ValueError("Expected uniform CPU expert tensors and integer keys")
+        self.slot_bytes = sum(t.numel() * t.element_size() for t in sample)
+        if self.slot_bytes == 0 or budget_bytes < self.slot_bytes:
+            raise ValueError("Budget must hold at least one nonempty expert")
+        self.capacity = min(int(budget_bytes // self.slot_bytes), len(weights))
+        self.allocated_bytes = self.capacity * self.slot_bytes
+        self.weights = {
+            key: tuple(t.detach().pin_memory() if pin_memory and self.device.type == "cuda"
+                       and not t.is_pinned() else t.detach() for t in tensors)
+            for key, tensors in weights.items()
+        }
+        self.buffers = tuple(torch.empty((self.capacity, *shape), dtype=dtype,
+                                         device=self.device) for shape, dtype in layout)
+        self.device = self.buffers[0].device
+
+    def synchronize(self):
+        # Conservative device synchronization also fences a previous consumer
+        # before a slot is reused, including callbacks using another stream.
+        if self.device.type == "cuda":
+            torch.cuda.synchronize(self.device)
+
+    @torch.no_grad()
+    def load(self, key, slot):
+        self.synchronize()
+        for destination, source in zip(self.buffers, self.weights[key]):
+            destination[slot].copy_(source, non_blocking=False)
+        self.synchronize()
+
+
+class ExpertCache:
+    def __init__(self, store):
+        self.store = store
+        self.resident = {}
+        self.recency = {}
+        self.clock = 0
+        self.hits = self.misses = self.loads = self.evictions = 0
+
+    @property
+    def capacity(self):
+        return self.store.capacity
+
+    def touch(self, key):
+        self.clock += 1
+        self.recency[key] = self.clock
+
+    def admit(self, key, victim=None):
+        if key not in self.store.weights:
+            raise KeyError(key)
+        if key in self.resident:
+            return self.resident[key]
+        if len(self.resident) == self.capacity:
+            if victim not in self.resident:
+                raise ValueError("Full cache needs an explicit resident victim")
+            self.store.synchronize()
+            slot = self.resident.pop(victim)
+            self.recency.pop(victim, None)
+            self.evictions += 1
+        else:
+            slot = next(i for i in range(self.capacity) if i not in self.resident.values())
+        # Publish only after all tensors have arrived; failed copies leave a
+        # free slot, never a mapping to partially overwritten weights.
+        self.store.load(key, slot)
+        self.resident[key] = slot
+        self.loads += 1
+        self.touch(key)
+        return slot

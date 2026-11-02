@@ -117,23 +117,11 @@ hf download AngelSlim/Qwen3-a3B_eagle3 \
 The patches are based on the official vLLM `v0.32.0` release.
 They capture draft hidden states and target expert-routing decisions.
 
-Run from the repository root:
-
-```bash
-export CS2430_TRACE_DIR="$(pwd)"
-
-VLLM_DIR="$(python -c 'import vllm, pathlib; print(pathlib.Path(vllm.__file__).parent)')"
-
-cd "$VLLM_DIR"
-patch --dry-run -p1 < "$CS2430_TRACE_DIR/patches/worker.patch"
-patch --dry-run -p1 < "$CS2430_TRACE_DIR/patches/speculator.patch"
-patch -p1 < "$CS2430_TRACE_DIR/patches/worker.patch"
-patch -p1 < "$CS2430_TRACE_DIR/patches/speculator.patch"
-cd "$CS2430_TRACE_DIR"
-```
-
-If either dry-run check fails, verify that the installed vLLM
-source matches version 0.32.0 and has not already been modified.
+Apply these patches only in a dedicated Git-tracked vLLM source checkout on a
+feature branch. Record the full original commit and preserve existing
+instrumentation before applying changes. Use an isolated environment; never
+patch the installed package in `.venv`. See [residency implementation notes](RESIDENCY.md)
+for the source-checkout and restoration requirements.
 
 The patches write traces into `raw_routing/` and `draft_traces/`
 under `CS2430_TRACE_DIR`. If the variable is unset, they use
@@ -363,3 +351,8 @@ were verified to be identical to the original dataset.
 
 The environment variable must be exported before launching vLLM
 so that its worker processes inherit the configuration.
+
+## Residency prototype
+
+See [RESIDENCY.md](RESIDENCY.md) for the CPU-tested expert cache, pass scheduler,
+routed execution adapter, example, and remaining vLLM integration requirements.

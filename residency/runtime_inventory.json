@@ -1,0 +1,22 @@
+{
+  "project_base_commit": "bd940f3644e86010f9c0aefcc6a6849907249a14",
+  "vllm_build_commit_abbreviated": "g5df63a720",
+  "full_upstream_commit_verified": false,
+  "vllm_modifications_this_task": [],
+  "environment_modifications_this_task": [],
+  "python": "3.14.4 (main, Aug 20 2026, 10:41:58) [GCC 15.2.0]",
+  "versions": {
+    "vllm": "0.32.0",
+    "torch": "2.13.0",
+    "numpy": "2.4.6",
+    "scipy": "1.18.1",
+    "scikit-learn": "1.9.1"
+  },
+  "inspected_source_sha256": {
+    "_version.py": "484b749f2ae53dd92c364397a1adc07d6ddff82863d1d5ba97c7313e5b63bf46",
+    "model_executor/models/qwen3_moe.py": "4710723deacd3c00e1fcd5e8b1a70474e6860d18dea9aeda2700c115795f4b40",
+    "model_executor/layers/fused_moe/unquantized_fused_moe_method.py": "1ab96e74cce2d1a8540af0eb5518cf8ff77d02c7b770d55c2556cdb34c74bc1c",
+    "v1/worker/gpu/spec_decode/target_dependent_ar/speculator.py": "24a2a885f655aef2869ceea9ee515e20ae216403d7e0fbaff65e20784eb329c9",
+    "v1/worker/gpu/model_runner.py": "5240fe8d62d403e466a4aa07a28fb7af5c0f1e9b9c3bb08c4003185bde461f87"
+  }
+}
