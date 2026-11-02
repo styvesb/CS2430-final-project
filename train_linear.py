@@ -1,3 +1,5 @@
+import time
+
 import numpy as np
 from sklearn.linear_model import Ridge
 from sklearn.preprocessing import StandardScaler
@@ -20,8 +22,10 @@ scaler = StandardScaler()
 X_train = scaler.fit_transform(X[train])
 X_test = scaler.transform(X[test])
 
-model = Ridge(alpha=100.0, solver="lsqr")
+model = Ridge(alpha=100.0, solver="cholesky")
+fit_start = time.perf_counter()
 model.fit(X_train, Y[train].reshape(train.sum(), -1))
+print(f"Ridge fit time (seconds): {time.perf_counter() - fit_start:.3f}")
 
 scores = model.predict(X_test).reshape(-1, 48, 128)
 labels = Y[test]

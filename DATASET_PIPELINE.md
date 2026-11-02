@@ -1,7 +1,8 @@
 # Manifest-aware offline dataset pipeline
 
 These scripts operate on collected files and CPU arrays. They do not initialize
-vLLM, load GPU models, or collect more prompts. The original Ridge settings,
+vLLM, load GPU models, or collect more prompts. Except for the predictor solver
+changes documented below, the original Ridge settings,
 feature dimensions, expert-union labels, capacities, replacement budgets, and
 deterministic sorted-expert recency rule remain unchanged.
 
@@ -111,10 +112,30 @@ choices are frozen. No script derives a split from engine request-ID order.
 Prediction export retains prompt/split/request/run/attempt IDs, pass order,
 positions, workload checksum, and source provenance. Prediction files contain
 only the requested evaluation split. Output overwrite is refused. The original
-Ridge alpha=100, LSQR solver, feature standardization, feature combinations,
+Ridge default alpha=100, feature standardization, feature combinations,
 capacities 8/16/24/32, and hybrid replacement counts 0/2/4/8 are preserved.
+`train_linear.py` and `compare_predictors.py` now explicitly use Cholesky instead of LSQR, sharing a
+factorization across all expert outputs while retaining alpha=100, float32
+features, train-only standardization, and the fitted intercept. A training-only
+subset comparison checked numerical agreement before the change. The
+prediction-export script still uses LSQR; it has not been migrated here.
+`compare_predictors.py --predictor history|combined|draft` runs one predictor
+per process; its default `all` retains the original three-way comparison.
+`--alpha` selects a finite positive Ridge penalty (default 100), and `--output`
+writes full-precision recall, integer hit counts, and fit times to a new JSON file.
+JSON metrics also include per-layer recall and hit/demand counts for each K,
+plus an equal-layer macro average; the existing micro recall remains unchanged.
+Use validation recall@16 to select sweep settings; never select on test metrics.
+Separate feature copies are released before fitting the combined predictor to
+reduce memory use without changing inputs or metrics.
+`benchmark_ridge_inference.py` measures batch-size-1 CPU projection latency for
+the selected draft (alpha=10000) and combined (alpha=30000) heads. It compares
+full, grouped, and per-layer projections with shared coefficient views, checks
+score agreement, and reports preprocessing separately. Launch it with the three
+documented thread limits set to 4; training and loading are excluded from the
+projection timers. These Mac CPU timings do not represent L40S GPU inference.
 Pilot arrays and tiny synthetic software fixtures were tested here; no predictor
-experiment on the full workload was run.
+experiment on the full workload was run during initial pipeline development.
 
 ## Leakage limits and strict mode
 

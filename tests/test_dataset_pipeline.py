@@ -222,6 +222,44 @@ class DatasetTests(unittest.TestCase):
                                     cwd=ROOT, env=environment, capture_output=True, text=True, timeout=60)
             self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_predictor_alpha_selection_and_metrics_export(self):
+        from sklearn.linear_model import Ridge
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / 'data.npz'
+            save_npz(source, **add_history(fixture()))
+            for predictor in ['draft', 'history', 'combined']:
+                output = Path(tmp) / (predictor + '.json')
+                argv = ['compare_predictors.py', '--dataset', str(source),
+                        '--predictor', predictor, '--alpha', '10', '--output', str(output)]
+                with patch('sklearn.linear_model.Ridge', wraps=Ridge) as constructor, \
+                     patch.object(sys, 'argv', argv), warnings.catch_warnings(), redirect_stdout(io.StringIO()):
+                    warnings.simplefilter('ignore')
+                    runpy.run_path(str(ROOT / 'compare_predictors.py'), run_name='__main__')
+                    constructor.assert_called_once_with(alpha=10.0, solver='cholesky')
+                    before = output.read_bytes()
+                    with self.assertRaises(FileExistsError):
+                        runpy.run_path(str(ROOT / 'compare_predictors.py'), run_name='__main__')
+                    self.assertEqual(output.read_bytes(), before)
+                result = json.loads(output.read_text())
+                self.assertEqual(result['split'], 'validation')
+                self.assertEqual(result['train_passes'], 2)
+                self.assertEqual(result['evaluation_passes'], 2)
+                self.assertEqual(len(result['evaluations']), 1)
+                metrics = result['evaluations'][0]
+                self.assertEqual(metrics['alpha'], 10.0)
+                self.assertEqual(set(metrics['recall']), {'8', '16', '24', '32'})
+                for k, recall in metrics['recall'].items():
+                    self.assertAlmostEqual(recall, metrics['hits'][k] / metrics['needed'], places=6)
+                    self.assertEqual(len(metrics['per_layer_recall'][k]), 48)
+                    self.assertEqual(sum(metrics['per_layer_hits'][k]), metrics['hits'][k])
+                    self.assertAlmostEqual(metrics['macro_recall'][k],
+                                           np.mean(metrics['per_layer_recall'][k]))
+                    for layer in range(48):
+                        self.assertAlmostEqual(metrics['per_layer_recall'][k][layer],
+                                               metrics['per_layer_hits'][k][layer]
+                                               / metrics['per_layer_needed'][layer])
+                self.assertEqual(sum(metrics['per_layer_needed']), metrics['needed'])
+
     def test_old_unlabelled_dataset_and_overwrite_refused(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / 'old.npz'
