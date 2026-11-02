@@ -1,9 +1,9 @@
 # Verify-Pass Residency prototype
 
 Status: CPU-tested cache, scheduler, routed execution adapter, and predictor
-handoff. This is **not yet an enabled vLLM worker integration**. No target-model
-output equivalence or GPU transfer test has been run. The optional Triton kernel
-bridge has only been checked against the installed source signature.
+handoff, plus isolated real-weight GPU execution. This is **not yet an enabled
+vLLM worker integration**. Real checkpoint expert execution through the cache
+is validated below; full-model output equivalence has not been tested.
 
 ## Run the correctness example
 
@@ -205,3 +205,72 @@ This was run over three passes, 48 layers, 128 experts, top-8 routing, and eight
 CPU slots. It checked exact expert-output equality and the byte budget, using
 real exported Ridge coefficients but synthetic draft features, routing, and
 small expert tensors. It is not target-model inference or a GPU benchmark.
+
+
+## Real Qwen3 expert GPU correctness milestone
+
+Reproduce on the existing GPU host (no installation/build/download required):
+
+```bash
+.venv/bin/python -m residency.gpu_correctness \
+  --checkpoint models/qwen3-target \
+  --output-dir experiments/gpu_expert_correctness_new_run
+.venv/bin/python -m unittest discover -s tests -p test_gpu_checkpoint_layout.py -v
+```
+
+Use a new output directory; existing results are never overwritten. GPU execution
+requires authorization under AGENTS.md; this isolated test was explicitly
+requested and run. It creates no model instance and reads only 16 experts from
+layer 0 through safetensors on CPU. Original checkpoint expert IDs 0–15 remain
+unchanged. The scheduler uses `layers=1, experts=16` to describe that real subset;
+no fabricated experts or model weights fill the rest of the model.
+
+Checkpoint layout: BF16 `gate_proj` and `up_proj` are each `[768,2048]`;
+`down_proj` is `[2048,768]`. Canonical unquantized Triton SiLU weights are
+`w13 = cat([gate_proj, up_proj], dim=0)` of shape `[1536,2048]` and unchanged
+`w2 = down_proj`. Stack along expert/slot dimension, without transpose, shuffle,
+quantization or backend-specific repacking. This matches the vLLM routed-expert
+loader's w1/w3 half ordering. The direct Triton `fused_experts` entry point accepts
+these tensors, unlike arbitrary backend-repacked `RoutedExperts` parameters.
+
+The fully resident reference has all 16 experts on the GPU. The cached path uses
+unchanged `TorchExpertStore`, `ExpertCache`, `ResidencyScheduler`, `execute_routed`
+and `vllm_unquantized_kernel` with eight slots. Each expert occupies 9,437,184
+bytes; cache expert tensors occupy exactly 75,497,472 bytes (72 MiB), excluding
+kernel/allocator overhead. CPU sources are pinned. Blocking transfers and device
+fences precede execution and slot reuse. Both paths use identical BF16 hidden
+inputs, float32 normalized routing weights and original top-8 decisions.
+Assertions verify original-to-slot ID mapping, unchanged routing weights,
+resident slot contents, stable buffer pointers and capacity after every pass.
+
+Executed on NVIDIA L40S with existing vLLM 0.32.0 / PyTorch 2.13.0, seed 2430.
+Results are in ignored `experiments/gpu_expert_correctness_v1/results.json`,
+including per-tensor source SHA-256 hashes and per-case error/counter records.
+
+| Case | Tokens / expert union | Demand hits / misses | Evictions | Max abs / relative error | Exact |
+|---|---:|---:|---:|---:|---|
+| Cold demand, incorrect prediction | 1 / 8 | 0 / 8 | 8 | 0 / 0 | yes |
+| Repeated resident demand | 1 / 8 | 8 / 0 | 0 | 0 / 0 | yes |
+| Overlapping selections | 3 / 10 | 12 / 12 | 20 | 0 / 0 | yes |
+| Disjoint selections | 2 / 16 | 8 / 8 | 8 | 0 / 0 | yes |
+| Consecutive pass, incorrect prediction | 1 / 8 | 0 / 8 | 8 | 0 / 0 | yes |
+
+All five sequential passes passed. Predictions deliberately rank experts 8–15
+above requested experts 0–7 in the incorrect-prediction cases. Speculative loads
+are included in load/eviction counters, but demand hits/misses count only demand.
+The overlapping and disjoint unions exceed eight slots and exercise token
+grouping. Every case was bit-identical, including different reference/cache
+expert counts and chunked execution. The test additionally checks allclose at
+`rtol=0.016, atol=0.002` (approximately two BF16 eps relative); relative errors
+use `max(abs(reference), 1e-8)` as denominator. Exact equality is reported
+separately rather than assumed for all future GPUs/kernel configurations.
+
+vLLM warned that optional FlashInfer kernels and tuned L40S MoE configurations
+were unavailable. Its existing default Triton configurations worked; no packages
+or kernel bundles were installed. No adapter or vLLM source changes were needed.
+This establishes isolated real-expert cache correctness, not full-model
+numerical equivalence, latency improvement, or live speculative integration.
+The remaining worker blockers are CPU weight ownership before backend repacking,
+proposal-identity handoff, target-pass lifecycle hooks, and eager-only loading
+without retaining full GPU expert parameters. Those changes are outside this
+milestone and still require a separate tracked vLLM checkout.
