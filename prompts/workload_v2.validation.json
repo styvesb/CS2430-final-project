@@ -1,0 +1,204 @@
+{
+  "categories": {
+    "coding": 100,
+    "general": 150,
+    "long_context": 40,
+    "math": 100,
+    "multilingual": 30,
+    "reasoning": 50,
+    "related_requests": 30
+  },
+  "category_splits": {
+    "coding": {
+      "test": 18,
+      "train": 68,
+      "validation": 14
+    },
+    "general": {
+      "test": 18,
+      "train": 102,
+      "validation": 30
+    },
+    "long_context": {
+      "test": 4,
+      "train": 32,
+      "validation": 4
+    },
+    "math": {
+      "test": 16,
+      "train": 74,
+      "validation": 10
+    },
+    "multilingual": {
+      "test": 5,
+      "train": 20,
+      "validation": 5
+    },
+    "reasoning": {
+      "test": 8,
+      "train": 36,
+      "validation": 6
+    },
+    "related_requests": {
+      "test": 6,
+      "train": 18,
+      "validation": 6
+    }
+  },
+  "characters": {
+    "all": {
+      "count": 500,
+      "max": 8723,
+      "min": 24,
+      "p50": 115,
+      "p95": 8416
+    },
+    "coding": {
+      "count": 100,
+      "max": 177,
+      "min": 67,
+      "p50": 104,
+      "p95": 147
+    },
+    "general": {
+      "count": 150,
+      "max": 599,
+      "min": 24,
+      "p50": 65,
+      "p95": 188
+    },
+    "long_context": {
+      "count": 40,
+      "max": 8723,
+      "min": 8226,
+      "p50": 8440,
+      "p95": 8705
+    },
+    "math": {
+      "count": 100,
+      "max": 1006,
+      "min": 90,
+      "p50": 247,
+      "p95": 463
+    },
+    "multilingual": {
+      "count": 30,
+      "max": 126,
+      "min": 56,
+      "p50": 83,
+      "p95": 123
+    },
+    "reasoning": {
+      "count": 50,
+      "max": 554,
+      "min": 148,
+      "p50": 284,
+      "p95": 506
+    },
+    "related_requests": {
+      "count": 30,
+      "max": 95,
+      "min": 44,
+      "p50": 65,
+      "p95": 88
+    }
+  },
+  "errors": [],
+  "input_tokens": {
+    "all": {
+      "count": 500,
+      "max": 1452,
+      "min": 5,
+      "p50": 25,
+      "p95": 1409
+    },
+    "coding": {
+      "count": 100,
+      "max": 40,
+      "min": 14,
+      "p50": 21,
+      "p95": 29
+    },
+    "general": {
+      "count": 150,
+      "max": 127,
+      "min": 5,
+      "p50": 14,
+      "p95": 41
+    },
+    "long_context": {
+      "count": 40,
+      "max": 1452,
+      "min": 1400,
+      "p50": 1412,
+      "p95": 1451
+    },
+    "math": {
+      "count": 100,
+      "max": 218,
+      "min": 25,
+      "p50": 64,
+      "p95": 110
+    },
+    "multilingual": {
+      "count": 30,
+      "max": 43,
+      "min": 13,
+      "p50": 21,
+      "p95": 39
+    },
+    "reasoning": {
+      "count": 50,
+      "max": 116,
+      "min": 38,
+      "p50": 62,
+      "p95": 110
+    },
+    "related_requests": {
+      "count": 30,
+      "max": 20,
+      "min": 8,
+      "p50": 11,
+      "p95": 16
+    }
+  },
+  "max_tokens": {
+    "128": 500
+  },
+  "policy": {
+    "context_window": 2048,
+    "long_context_max": 1800,
+    "long_context_min": 1400,
+    "near_duplicate_threshold": 0.65,
+    "normalization": "Unicode NFKC, casefold, whitespace collapse",
+    "prompt_format": "raw; no chat template or special tokens",
+    "safety_reserve": 16,
+    "speculative_reserve": 2
+  },
+  "records": 500,
+  "splits": {
+    "test": 75,
+    "train": 350,
+    "validation": 75
+  },
+  "tokenizer_sha256": "aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4",
+  "valid": true,
+  "warnings": [
+    "alpaca_000443: unusually short input (5 tokens); review task quality",
+    "alpaca_006999: unusually short input (5 tokens); review task quality",
+    "alpaca_009378: unusually short input (7 tokens); review task quality",
+    "alpaca_014643: unusually short input (7 tokens); review task quality",
+    "alpaca_018251: unusually short input (7 tokens); review task quality",
+    "alpaca_023829: unusually short input (7 tokens); review task quality",
+    "alpaca_031956: unusually short input (6 tokens); review task quality",
+    "alpaca_034939: unusually short input (7 tokens); review task quality",
+    "alpaca_036663: unusually short input (7 tokens); review task quality",
+    "alpaca_041900: unusually short input (7 tokens); review task quality",
+    "alpaca: dataset-level family is unresolved; semantic family leakage is unchecked",
+    "arc: dataset-level family is unresolved; semantic family leakage is unchecked",
+    "gsm8k: dataset-level family is unresolved; semantic family leakage is unchecked",
+    "mbpp: dataset-level family is unresolved; semantic family leakage is unchecked",
+    "Multilingual task templates recur across language-held-out splits; cross-language semantic leakage has not been ruled out"
+  ],
+  "workload_sha256": "0cbf9ddf1fc58ea3dcb3de70aa7138d97fb5b65087ec86167fb4be897820bf2c"
+}

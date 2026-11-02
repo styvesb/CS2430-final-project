@@ -41,3 +41,6 @@ datasets/
 # Local research dependencies and backups
 AngelSlim/
 *.backup
+
+# Experiment outputs
+experiments/

@@ -1,12 +1,13 @@
 import numpy as np
+from dataset_utils import evaluation_args, load_dataset, split_masks
 
-d = np.load("datasets/eagle3_expert_demand_v2.npz")
+args = evaluation_args("datasets/eagle3_expert_demand_v2.npz").parse_args()
+d = load_dataset(args.dataset, strict_families=args.strict_families)
 Y = d["Y"]
 ids = d["request_ids"]
 
-requests = sorted(np.unique(ids))
-train = np.isin(ids, requests[:9])
-test = np.isin(ids, requests[9:])
+train, test = split_masks(d, args.split)
+print("Evaluation split:", args.split)
 
 # Frequency of each expert in training passes
 frequency = Y[train].mean(axis=0)

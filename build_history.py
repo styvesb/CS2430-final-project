@@ -1,29 +1,28 @@
+import argparse
+from pathlib import Path
 import numpy as np
+from dataset_utils import history_links, load_dataset, save_npz
 
-source = "datasets/eagle3_expert_demand_v2.npz"
-destination = "datasets/eagle3_expert_demand_with_history.npz"
 
-with np.load(source) as d:
-    X = d["X"]
-    Y = d["Y"]
-    routing = d["routing"]
-    request_ids = d["request_ids"]
+def add_history(data):
+    links, gaps = history_links(data)
+    history = np.zeros_like(data['Y'])
+    available = links >= 0
+    history[available] = data['Y'][links[available]]
+    return {**data, 'history': history, 'history_available': available, 'history_gap': gaps}
 
-history = np.zeros_like(Y)
 
-for i in range(1, len(Y)):
-    if request_ids[i] == request_ids[i - 1]:
-        history[i] = Y[i - 1]
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--dataset', type=Path, default=Path('datasets/eagle3_expert_demand_v2.npz'))
+    parser.add_argument('--output', type=Path, default=Path('datasets/eagle3_expert_demand_with_history.npz'))
+    parser.add_argument('--strict-families', action='store_true')
+    args = parser.parse_args()
+    data = add_history(load_dataset(args.dataset, strict_families=args.strict_families))
+    save_npz(args.output, **data)
+    print('Saved:', args.output)
+    print('History available:', int(data['history_available'].sum()), 'Gap resets:', int(data['history_gap'].sum()))
 
-np.savez_compressed(
-    destination,
-    X=X,
-    Y=Y,
-    routing=routing,
-    request_ids=request_ids,
-    history=history,
-)
 
-print("Saved:", destination)
-print("History shape:", history.shape)
-print("First pass of each request has zero history.")
+if __name__ == '__main__':
+    main()
