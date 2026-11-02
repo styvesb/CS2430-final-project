@@ -4,6 +4,7 @@ import copy
 import json
 from pathlib import Path
 import sys
+import subprocess
 import tempfile
 import unittest
 
@@ -34,8 +35,18 @@ class WorkloadTests(unittest.TestCase):
         self.assertEqual(report["errors"], [])
         self.assertEqual(report["splits"], {"train": 350, "validation": 75, "test": 75})
         self.assertEqual(verify_freeze(ROOT / "prompts/workload_v2.provenance.json"), [])
-        self.assertNotIn("torch", sys.modules)
-        self.assertNotIn("vllm", sys.modules)
+        # Other correctness tests legitimately import CPU PyTorch. Check this
+        # validator's dependency boundary in a fresh interpreter instead.
+        result = subprocess.run([sys.executable, '-c', '''
+import sys
+from pathlib import Path
+sys.path.insert(0, 'prompts')
+from validate_workload import load_rows, load_tokenizer, validate
+validate(load_rows(Path('prompts/workload_v2.jsonl')),
+         load_tokenizer(Path('models/qwen3-target/tokenizer.json')))
+assert 'torch' not in sys.modules and 'vllm' not in sys.modules
+'''], cwd=ROOT, capture_output=True, text=True, timeout=60)
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_v1_content_and_splits_preserved(self):
         original = load_rows(ROOT / "prompts/workload_v1.jsonl")

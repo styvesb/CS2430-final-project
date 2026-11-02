@@ -47,3 +47,32 @@ class PredictionMailbox:
 
     def discard(self):
         self.pending = None
+
+
+class DraftResidencyController:
+    """Load once, predict at proposal completion, consume at target-pass start."""
+    def __init__(self, scheduler, predictor):
+        self.scheduler = scheduler
+        self.mailbox = PredictionMailbox(predictor)
+
+    @classmethod
+    def from_artifact(cls, scheduler, path):
+        from .artifact import RidgeArtifact
+        return cls(scheduler, RidgeArtifact(path))
+
+    def proposal_complete(self, identity, draft_features):
+        if self.scheduler.active:
+            raise RuntimeError('Finish the target pass before publishing its next proposal')
+        self.mailbox.publish(identity, draft_features)
+
+    def begin_verification(self, identity):
+        if self.scheduler.active:
+            raise RuntimeError('Target pass already active')
+        self.scheduler.begin_pass(self.mailbox.take(identity))
+
+    def end_verification(self):
+        self.scheduler.end_pass()
+
+    def reset(self):
+        self.mailbox.discard()
+        self.scheduler.abort_pass()

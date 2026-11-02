@@ -1,8 +1,21 @@
-"""Verify-Pass Residency prototype; no automatic runtime monkeypatches."""
-from .cache import ExpertCache, TorchExpertStore
-from .scheduler import ResidencyScheduler
-from .predictor import DraftRidgePredictor, PredictionMailbox
-from .execution import execute_routed
+"""Verify-Pass Residency prototype; imports never initialize a runtime.
 
-__all__ = ['ExpertCache', 'TorchExpertStore', 'ResidencyScheduler',
-           'DraftRidgePredictor', 'PredictionMailbox', 'execute_routed']
+Lazy exports keep artifact inference NumPy-only even without PyTorch installed.
+"""
+from importlib import import_module
+
+_EXPORTS = {
+    'ExpertCache': 'cache', 'TorchExpertStore': 'cache',
+    'ResidencyScheduler': 'scheduler', 'DraftRidgePredictor': 'predictor',
+    'PredictionMailbox': 'predictor', 'DraftResidencyController': 'predictor',
+    'RidgeArtifact': 'artifact', 'execute_routed': 'execution',
+}
+__all__ = list(_EXPORTS)
+
+
+def __getattr__(name):
+    if name not in _EXPORTS:
+        raise AttributeError(name)
+    value = getattr(import_module(f'.{_EXPORTS[name]}', __name__), name)
+    globals()[name] = value
+    return value
