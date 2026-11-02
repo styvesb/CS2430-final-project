@@ -1,0 +1,42 @@
+{
+  "custom": "Original custom v1 cases plus explicitly synthetic qualitative v2 dossier notes",
+  "derivation": "Frozen local v1 rows are authoritative; no dataset fetching or resampling",
+  "determinism": "Fixed row order and paragraph order; no randomness, timestamps, network, or model loading",
+  "leakage_status": "Declared topic groups checked; public semantic groups and cross-language templates unresolved",
+  "schema_version": 2,
+  "sha256": {
+    "models/qwen3-target/tokenizer.json": "aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4",
+    "prompts/build_workload_v2.py": "07376c1695e78a10c8f1250988455c58ffcc883d7314ee84d97d84206409ffb0",
+    "prompts/custom_workload_v1.jsonl": "fc9906826d66de0175cc3cd0fec403c9815fdc62452fe8c5a71b9631b49be978",
+    "prompts/custom_workload_v2.jsonl": "79a751098fca0f3eb4b40c8bd8491cc560b27ecee0c3992b620fe8ade722c872",
+    "prompts/long_context_v2.py": "2bcb2b3f4ea907489a7726c2922a19af2ae57c96c381b3032b8d20a894b0a8e4",
+    "prompts/public_workload_v1.jsonl": "2dd628ffa073d963e664113621eabb824fd50f48bbe1254873ddfecb2b0f7e88",
+    "prompts/public_workload_v2.jsonl": "d7976a452c19ef8345cef3c7ec5a65f469b3adbfa01edab856382dd7c766ddf1",
+    "prompts/validate_workload.py": "0d8d857805a9595ccccfe5f8bd2a25cda1921b6c81af958fccf618296bbb7e76",
+    "prompts/workload_v1.jsonl": "268fd34cb72c17ffdaf99b8659f90d5e4a57db87869493d12a24019a4603a4bd",
+    "prompts/workload_v2.jsonl": "0cbf9ddf1fc58ea3dcb3de70aa7138d97fb5b65087ec86167fb4be897820bf2c",
+    "prompts/workload_v2.validation.json": "a0ce316e8aa96f8fbd957133f2b733b30e033a6bd9085e6edd4185da1deb0e74"
+  },
+  "split_policy": "All v1 IDs, splits, source identities, categories, tasks and max_tokens preserved",
+  "tokenization": {
+    "context_window": 2048,
+    "format": "raw prompt; add_special_tokens=False; no truncation or padding",
+    "library": "tokenizers",
+    "max_tokens": 128,
+    "safety_reserve": 16,
+    "speculative_reserve": 2,
+    "tested_version": "0.23.3"
+  },
+  "upstream": {
+    "configs": {
+      "alpaca": null,
+      "arc": "ARC-Challenge",
+      "gsm8k": "main",
+      "mbpp": "full"
+    },
+    "limitation": "v1 did not record dataset revisions; cannot recover them reliably",
+    "public_split": "train",
+    "revision": null,
+    "sampling_seed_in_v1_builder": 2430
+  }
+}

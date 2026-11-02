@@ -69,6 +69,12 @@ complete measurements.
 
 ## Reproducing the Experiments
 
+For the frozen 500-prompt workload, use the [manifest-aware dataset pipeline](DATASET_PIPELINE.md).
+The commands below describe the historical 11-request experiment. Current evaluation
+scripts require frozen split metadata and default to validation; they refuse the
+old request-only datasets rather than recreating the first-nine-request split.
+The historical reported measurements have not been changed.
+
 All commands below assume you are in the repository root, with a
 compatible Python environment activated. The experiments were developed
 using Python 3.14, vLLM 0.32.0, PyTorch, NumPy, and scikit-learn on an

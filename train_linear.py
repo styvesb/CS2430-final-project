@@ -1,23 +1,20 @@
 import numpy as np
 from sklearn.linear_model import Ridge
 from sklearn.preprocessing import StandardScaler
+from dataset_utils import evaluation_args, load_dataset, split_masks
 
-d = np.load("datasets/eagle3_expert_demand_v2.npz")
+args = evaluation_args("datasets/eagle3_expert_demand_v2.npz").parse_args()
+d = load_dataset(args.dataset, strict_families=args.strict_families)
 
 X = d["X"].astype(np.float32).reshape(-1, 4096)
 Y = d["Y"].astype(np.float32)
 ids = d["request_ids"]
 
-requests = sorted(np.unique(ids))
-train_ids = requests[:9]
-test_ids = requests[9:]
-
-train = np.isin(ids, train_ids)
-test = np.isin(ids, test_ids)
+train, test = split_masks(d, args.split)
 
 print("Training examples:", train.sum())
-print("Test examples:", test.sum())
-print("Held-out requests:", test_ids)
+print(args.split.capitalize() + " examples:", test.sum())
+print("Evaluation split:", args.split, "Held-out prompts:", np.unique(d["prompt_ids"][test]))
 
 scaler = StandardScaler()
 X_train = scaler.fit_transform(X[train])

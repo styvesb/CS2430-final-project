@@ -1,6 +1,10 @@
 import numpy as np
+from dataset_utils import evaluation_args, load_dataset, request_segments, split_masks
 
-d = np.load("datasets/combined_predictions_test.npz")
+args = evaluation_args("datasets/combined_predictions_validation.npz").parse_args()
+d = load_dataset(args.dataset, strict_families=args.strict_families)
+_, test = split_masks(d, args.split, need_train=False)
+print("Evaluation split:", args.split)
 
 scores = d["scores"]
 labels = d["labels"]
@@ -10,9 +14,8 @@ def evaluate(capacity, replacements):
     hits = 0
     total = 0
 
-    for request_id in np.unique(ids):
+    for indices in request_segments(d, test):
         caches = [[] for _ in range(48)]
-        indices = np.where(ids == request_id)[0]
 
         for i in indices:
             for layer in range(48):
