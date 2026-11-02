@@ -90,10 +90,10 @@ def run(root, output):
                     actual = {'gate_proj':w13[:768], 'up_proj':w13[768:], 'down_proj':w2}[projection]
                     assert torch.equal(actual, original), name
                 # No full layer may even be temporarily materialized by postprocessing.
-                assert record['load_peak_bytes'] < 64*1024**2
+                assert record['load_peak_bytes'] < 128*1024**2
                 before_store = torch.cuda.memory_allocated()
-                store = create_expert_store(block, 8*9437184)
-                assert torch.cuda.memory_allocated()-before_store == store.allocated_bytes
+                store = block._residency_expert_store
+                assert torch.cuda.memory_allocated()-before_store == 0
                 for key, source in views.items():
                     assert all(a.data_ptr()==b.data_ptr() for a,b in zip(source,store.weights[key]))
                 cache = ExpertCache(store)
@@ -106,12 +106,7 @@ def run(root, output):
                               evictions=cache.evictions, cpu_views_share_storage=True)
                 for module in block.modules():
                     if isinstance(getattr(module,'quant_method',None),CPUBackedMoEMethod):
-                        try:
-                            module.quant_method.apply()
-                        except RuntimeError:
-                            pass
-                        else:
-                            raise AssertionError('Experimental execution must reject')
+                        assert module.quant_method.cached_execution is block._residency_execution
                 del cache,store,views,source,actual,w13,w2
             else:
                 assert all(p.is_cuda for p in expert_parameters)

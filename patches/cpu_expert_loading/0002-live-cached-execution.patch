@@ -1,0 +1,72 @@
+From b57c2b4b55c5801c09716abd948b55a219863400 Mon Sep 17 00:00:00 2001
+From: Styves Barros Miranda <styves.barros@gmail.com>
+Date: Mon, 2 Nov 2026 22:25:57 +0000
+Subject: [PATCH] Execute CPU-backed Qwen MoE through a shared demand-only
+ expert cache
+
+---
+ vllm/envs.py                                       |  1 +
+ vllm/model_executor/layers/fused_moe/cpu_backed.py | 11 ++++++++---
+ vllm/model_executor/model_loader/utils.py          |  7 +++++++
+ 3 files changed, 16 insertions(+), 3 deletions(-)
+
+diff --git a/vllm/envs.py b/vllm/envs.py
+index ee7a6ba..2bc5314 100755
+--- a/vllm/envs.py
++++ b/vllm/envs.py
+@@ -615,6 +615,7 @@ def _resolve_rust_cli_path() -> str | None:
+ 
+ 
+ environment_variables: dict[str, Callable[[], Any]] = {
++    "VLLM_CPU_EXPERT_CACHE_BYTES": lambda: int(os.getenv("VLLM_CPU_EXPERT_CACHE_BYTES", "75497472")),
+     "VLLM_CPU_BACKED_EXPERTS": lambda: os.getenv("VLLM_CPU_BACKED_EXPERTS", "0"),
+     # ================== Installation Time Env Vars ==================
+     # Target device of vLLM, supporting [cuda (by default),
+diff --git a/vllm/model_executor/layers/fused_moe/cpu_backed.py b/vllm/model_executor/layers/fused_moe/cpu_backed.py
+index 3a683a1..3ec67c2 100644
+--- a/vllm/model_executor/layers/fused_moe/cpu_backed.py
++++ b/vllm/model_executor/layers/fused_moe/cpu_backed.py
+@@ -1,5 +1,5 @@
+ # SPDX-License-Identifier: Apache-2.0
+-"""Experimental canonical CPU ownership. Loading only; execution fails closed."""
++"""Experimental canonical CPU ownership and demand-only bounded execution."""
+ import os
+ import re
+ 
+@@ -96,8 +96,13 @@ class CPUBackedMoEMethod(FusedMoEMethodBase):
+     def get_fused_moe_quant_config(self, layer):
+         return None
+ 
+-    def apply(self, *args, **kwargs):
+-        raise RuntimeError('CPU-backed expert execution is not integrated; loading only')
++    def apply(self, layer, x, topk_weights, topk_ids,
++              shared_experts=None, shared_experts_input=None):
++        if not self.ready or not hasattr(self, 'cached_execution'):
++            raise RuntimeError('CPU-backed cache must be bound after loading')
++        if shared_experts is not None or layer.apply_router_weight_on_input:
++            raise ValueError('Unsupported shared experts or input-side routing weights')
++        return self.cached_execution.apply(self.layer_id, x, topk_weights, topk_ids)
+ 
+ 
+ def expert_views(model):
+diff --git a/vllm/model_executor/model_loader/utils.py b/vllm/model_executor/model_loader/utils.py
+index 65d1ff2..7ccb36e 100644
+--- a/vllm/model_executor/model_loader/utils.py
++++ b/vllm/model_executor/model_loader/utils.py
+@@ -203,6 +203,13 @@ def process_weights_after_loading(
+     if hasattr(model, "process_weights_after_loading"):
+         model.process_weights_after_loading()
+ 
++    from vllm.model_executor.layers.fused_moe.cpu_backed import enabled
++    if enabled():
++        import os
++        from residency.vllm_storage import bind_cached_execution
++        bind_cached_execution(model, int(os.environ.get(
++            'VLLM_CPU_EXPERT_CACHE_BYTES', '75497472')))
++
+     # Needed for torchao model reloading via model.reload_weights
+     # @kylesayrs @jerryzh168 this can be removed if callers move to `reload_weights`
+     if model_config.quantization == "torchao":
+-- 
+2.53.0
+

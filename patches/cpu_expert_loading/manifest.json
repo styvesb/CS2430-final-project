@@ -1,12 +1,17 @@
 {
   "project_base_commit": "5f0425a52b4d3e5b00a75b020c5532a13383053d",
   "upstream_commit": "5df63a7203cdb9328d824a27b682e77c7b9928be",
-  "feature_commit": "33eda19909643eb79717cab3024cab1adc45338f",
+  "feature_commit": "b57c2b4b55c5801c09716abd948b55a219863400",
   "feature_branch": "feature/cpu-backed-experts",
   "environment": ".venv-residency",
   "python": "3.14.4 (main, Aug 20 2026, 10:41:58) [GCC 15.2.0]",
   "dependency_mode": "read-only reuse of .venv packages and binary extensions; no pip installation",
   "installed_source_inventory": "experiments/cpu_expert_loading_provenance/inventory.json",
   "installed_instrumentation_patch": "experiments/cpu_expert_loading_provenance/installed_changes.patch",
-  "loading_validation": "experiments/cpu_backed_loading_v4/results.json"
+  "loading_validation": "experiments/cpu_backed_loading_v4/results.json",
+  "loading_feature_commit": "33eda19909643eb79717cab3024cab1adc45338f",
+  "execution_patch": "patches/cpu_expert_loading/0002-live-cached-execution.patch",
+  "vendored_supplement_script": "scripts/repair_vendored_sources.py",
+  "vendored_supplement_inventory": "experiments/vendored_source_repair.json",
+  "block_execution_validation": "experiments/live_block_v2/results.json"
 }

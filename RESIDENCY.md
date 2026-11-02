@@ -413,3 +413,118 @@ whole-model startup, attention loading and all 48 layers together were not
 exercised. Next work is connecting the live expert computation to the shared
 cache, replacing the intentional execution rejection, then integrating proposal
 identities and pass lifecycle. Full-model inference remains unsupported here.
+
+## Live demand-only cached execution
+
+The loading-only rejection is replaced by live execution in vLLM commit
+`b57c2b4`, following loading commit `33eda19` on the same feature branch.
+The project milestone starts from `86da152`. Apply both exported patches in order
+when reconstructing the isolated checkout:
+
+```bash
+git -C runtime/vllm am ../../patches/cpu_expert_loading/0002-live-cached-execution.patch
+```
+
+Execution path: Qwen block → MoERunner gate/router → original top-k selection →
+`RoutedExperts.forward_modular` → `CPUBackedMoEMethod.apply` → project
+`CachedExecution` → unchanged `execute_routed` and canonical Triton kernel.
+Router IDs and weights are passed unchanged; only expert IDs passed to the
+kernel are remapped to slots. CPU ownership, weight layout, pinned sources,
+blocking transfers, and slot-reuse fences are preserved.
+
+The post-load driver binds all loaded CPU-backed layers to **one global pool**,
+`ExpertCache` and `ResidencyScheduler`. Set `VLLM_CPU_BACKED_EXPERTS=1` and,
+optionally, `VLLM_CPU_EXPERT_CACHE_BYTES` (default `75497472`, eight slots).
+Budgets smaller than eight complete experts fail. Whole-slot rounding is the
+same as `TorchExpertStore`; activations, KV cache and workspaces are outside this
+expert payload budget. The disabled flag selects the original method, does not
+instantiate the project cache/scheduler, and passed the normal-forward reference.
+
+`residency.vllm_storage` is the explicit cross-repository boundary: the project
+must be importable in the isolated worker interpreter. It does not duplicate
+cache or scheduling code inside vLLM. It uses demand-only scheduling with zero
+predicted candidates. A model forward starts a pass at layer 0, advances through
+contiguous layers, and ends at the last loaded MoE layer. Concurrent or out-of-order
+forwards reject; execution errors abort metadata. This is single-request,
+eager-only operation. There are no Ridge/EAGLE hooks or asynchronous transfers.
+The earlier `create_expert_store` example is now handled automatically by the
+post-load hook; callers must not create an additional store.
+
+### Complete-block actual-forward validation
+
+```bash
+.venv-residency/bin/python -m residency.block_execution_correctness \
+  --output-dir experiments/live_block_new
+```
+
+Successful report: `experiments/live_block_v2/results.json`. The test constructs
+and loads the complete real layer-0 MoE block twice, with normal resident experts
+and CPU-backed experts. Both execute the actual block forward, including its
+real checkpoint router. Input rows are selected deterministically from a seeded
+candidate pool to obtain genuine overlapping and disjoint top-8 decisions;
+routing is never replaced or forced. Both paths use BF16 and the Triton backend.
+The router's returned top-k IDs and float32 weights were checked exactly equal.
+
+| Forward | Tokens | Actual expert union | Max absolute / relative difference | Exact |
+|---|---:|---:|---:|---|
+| Single token, cold demand | 1 | 8 | 0 / 0 | yes |
+| Repeat, cache hit | 1 | 8 | 0 / 0 | yes |
+| Overlapping selections | 2 | 15 | 0 / 0 | yes |
+| Disjoint selections | 2 | 16 | 0 / 0 | yes |
+| Consecutive different routing | 1 | 8 | 0 / 0 | yes |
+| Consecutive return to original routing | 1 | 8 | 0 / 0 | yes |
+
+Allclose uses rtol=0.016, atol=0.002; relative errors use a 1e-8 denominator
+floor. Final cumulative demand counters: 26 hits, 38 misses, 30 evictions.
+The eight GPU slot tensors occupy 75,497,472 bytes; full expert parameters stay
+on CPU. Unions larger than the pool execute through the existing token-grouping
+adapter. An initial reference attempt lacked vLLM's workspace-manager setup;
+the final test initializes it explicitly and shuts down distributed resources.
+The failed setup process was terminated after the corrected run passed.
+
+All 78 CPU tests passed, including new shared-pool, multi-layer/multi-forward,
+and failure-cleanup checks. The earlier loading test now accounts for the
+pool being automatically allocated during postprocessing.
+
+### Vendored source supplement
+
+Full engine startup imports vendored attention modules that are absent from a
+plain shallow checkout with unpopulated upstream submodules. The first full-model
+attempt failed before loading with missing
+`vllm.third_party.flashmla.flash_mla_interface`. With explicit user approval,
+`scripts/repair_vendored_sources.py` copied missing files from the existing
+matching installation into the isolated checkout. No existing checkout files
+were overwritten, no downloads occurred, and `.venv` was not changed.
+
+For reproduction on the same dependency set, run this supplement after the
+source/environment setup and before the full engine smoke:
+
+```bash
+.venv-residency/bin/python scripts/repair_vendored_sources.py
+```
+
+The supplement records every copied path and SHA-256 in ignored
+`experiments/vendored_source_repair.json` (2,074 files). These vendored files are
+local source dependencies in upstream submodule directories, not experimental
+code modifications; the project script reproduces the supplement without
+committing the large bundled files. The source feature patch remains separate.
+
+### Full-model smoke procedure
+
+Run only with GPU-workload approval (explicitly granted for this milestone):
+
+```bash
+.venv-residency/bin/python -m residency.full_model_smoke \
+  --output-dir experiments/live_full_model_new
+```
+
+This uses one short prompt, greedy decoding, two output tokens, max length 64,
+BF16, eager execution, one request, no speculation or quantization, and an
+eight-slot global expert budget. Worker diagnostics check CPU ownership of all
+96 expert tensors, all 48 executed layers, one shared context, mandatory misses,
+bounded slots, and completed pass metadata. Layer-execution and cache counters
+include startup profiling as well as generation. There is no performance test.
+A fully resident BF16 Qwen checkpoint is about 56.87 GiB before runtime overhead,
+so it cannot fit on the 48 GiB L40S; the exact complete-block comparison is the
+numerical reference. Full-model generation alone does not establish full-model
+output equivalence.
