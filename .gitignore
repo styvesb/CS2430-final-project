@@ -44,3 +44,4 @@ AngelSlim/
 
 # Experiment outputs
 experiments/
+.DS_Store
