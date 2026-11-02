@@ -45,3 +45,7 @@ AngelSlim/
 # Experiment outputs
 experiments/
 .DS_Store
+
+# Isolated experimental vLLM source and environment
+runtime/
+.venv-residency/

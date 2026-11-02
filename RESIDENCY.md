@@ -274,3 +274,142 @@ The remaining worker blockers are CPU weight ownership before backend repacking,
 proposal-identity handoff, target-pass lifecycle hooks, and eager-only loading
 without retaining full GPU expert parameters. Those changes are outside this
 milestone and still require a separate tracked vLLM checkout.
+
+## CPU-backed vLLM loading milestone
+
+Implemented in `runtime/vllm`, branch `feature/cpu-backed-experts`, commit
+`33eda19` on upstream `5df63a7203cdb9328d824a27b682e77c7b9928be` (v0.32.0).
+The full upstream release revision is now resolved. Project starting revision
+for this milestone was `5f0425a52b4d3e5b00a75b020c5532a13383053d`.
+`patches/cpu_expert_loading/0001-cpu-backed-experts.patch` preserves the complete
+source change independently of the ignored checkout; `manifest.json` records
+revisions and artifact locations. The installed `.venv` remains unchanged.
+
+### Loading path and ownership
+
+Qwen's `AutoWeightsLoader` delegates routed expert shards to
+`RoutedExperts.load_weights`, which maps original checkpoint expert IDs and
+w1/w3/w2 projections into stacked gate/up and down parameters. `FusedMoEFactory`
+constructs `RoutedExperts`; its quant-method selection precedes dimension
+rounding and `create_weights`. The opt-in `CPUBackedMoEMethod` is selected there,
+before any expert parameter allocation. It allocates the final BF16 canonical
+CPU tensors directly with pinned memory, retaining the existing shard loader.
+The original loader's successful loads are tracked per expert/projection;
+postprocessing rejects missing projections.
+
+Crucially, `requires_device_loading=False` prevents the generic post-load
+`device_loading_context` from temporarily materializing the entire layer on GPU.
+Postprocessing checks ownership/completeness without backend repacking. No
+scheduler or predictor execution hooks were added. `apply` fails explicitly:
+this is a loading interface, not an inference implementation.
+
+Modified upstream files:
+
+- `vllm/envs.py`: registers `VLLM_CPU_BACKED_EXPERTS`.
+- `vllm/model_executor/layers/fused_moe/routed_experts.py`: opt-in method selection.
+- `vllm/model_executor/layers/fused_moe/cpu_backed.py`: guards, pinned allocation,
+  loading completeness, ownership checks and `expert_views(model)`.
+
+`expert_views` returns borrowed immutable `(w13,w2)` views keyed by original
+`(layer_id,expert_id)`. After normal post-load processing, create one shared pool:
+
+```python
+from residency.vllm_storage import create_expert_store
+store = create_expert_store(loaded_model, budget_bytes=8 * 9437184)
+# Existing ExpertCache(store) and execution adapter can consume this store later.
+```
+
+This allocates exactly the requested whole-slot GPU payload and rejects a second
+store on the same model object. Views share pinned parameter storage; no full
+host copy or full GPU copy is created. The model and store must remain alive,
+CPU weights immutable, and weights must not be reloaded after cache creation.
+Do not move the model with `.cuda()`/`.to()` after loading. The flag controls CPU
+ownership; the explicit `budget_bytes` argument controls cache allocation.
+
+Supported: canonical Qwen3-30B-A3B BF16, single CUDA GPU, one request, eager,
+standard safetensors, auto/Triton backend selection. Quantization, EP/TP/PP/DP,
+context parallelism, DBO, LoRA, speculation, graphs/compilation and parameter
+UVA/prefetch offloading are rejected. Canonical non-transposed expert weights
+and complete 128-expert layers are required. Unsupported layouts fail before
+expert allocation. `VLLM_CPU_BACKED_EXPERTS=0` (default) selects the unchanged
+original method. Shared experts and attention/non-expert loaders are untouched;
+this Qwen checkpoint has no shared experts, so no shared-expert loading result
+is claimed.
+
+### Isolated environment and reproduction
+
+The separate `.venv-residency` interpreter loads source from `runtime/vllm` via
+a `.pth` file. It **reads** the existing `.venv` dependencies and uses symlinks to
+its binary extensions at the matching upstream revision. No pip installation,
+rebuild or binary modification occurred. This is an isolated source/interpreter
+configuration with shared read-only dependencies, not an independent copy of all
+packages. Preserve `.venv`; do not run pip upgrades against the shared dependency
+set. Versions are frozen in `patches/cpu_expert_loading/packages.txt`.
+
+On an equivalent host with that original environment and checkpoint, use fresh,
+unused source/environment paths as follows (the existing paths are already set
+up; do not rerun over them):
+
+```bash
+git clone --depth 1 --branch v0.32.0 https://github.com/vllm-project/vllm.git runtime/vllm
+git -C runtime/vllm switch -c feature/cpu-backed-experts
+.venv/bin/python scripts/setup_residency_env.py
+git -C runtime/vllm am ../../patches/cpu_expert_loading/0001-cpu-backed-experts.patch
+```
+
+Run the actual block-loading test with a fresh output directory:
+
+```bash
+.venv-residency/bin/python -m residency.loading_correctness \
+  --checkpoint models/qwen3-target \
+  --output-dir experiments/cpu_backed_loading_new
+```
+
+The test enables/disables the flag itself and constructs the actual Qwen MoE
+block under vLLM's single-GPU configuration. It runs `AutoWeightsLoader` and
+vLLM's generic postprocessing driver, not a substitute checkpoint loader. It
+does not construct the full 48-layer model, run a forward, or instantiate an
+LLM engine. For other loading-only callers, set `VLLM_CPU_BACKED_EXPERTS=1`
+before constructing the model with the supported configuration.
+
+`experiments/cpu_expert_loading_provenance/` preserves the installed source SHA
+inventory, its differences from upstream, and package versions. Existing trace
+instrumentation was preserved in `.venv` and the recorded diff, but deliberately
+not applied to the experimental upstream checkout. Installed Python source
+hashes were checked unchanged after implementation. Returning to `.venv/bin/python`
+restores the original runtime; no uninstall/reset is needed. The project and
+vLLM histories each retain their original revisions and feature commits.
+
+### Measured correctness and allocation checks
+
+Final successful report: `experiments/cpu_backed_loading_v4/results.json`.
+NVIDIA L40S, actual layer 0, all 128 experts / 384 checkpoint projections:
+
+| Check | Default loading | CPU-backed loading |
+|---|---:|---:|
+| Expert parameter ownership | CUDA | pinned CPU |
+| Expert bytes on GPU after loading | 1,207,959,552 | 0 |
+| Router bytes on GPU | 524,288 | 524,288 |
+| Peak GPU allocation increase during construction/loading/postprocessing | 1,208,483,840 | 524,288 |
+| Subsequent eight-slot pool allocation | not created | 75,497,472 |
+
+All loaded CPU projections and the normal GPU router matched their checkpoint
+values exactly. Sixteen expert transfers through eight slots matched their CPU
+sources exactly, including eight evictions. Slot allocation was checked against
+`torch.cuda.memory_allocated`, and peak GPU allocation verified that full expert
+weights were never temporarily materialized during postprocessing. CPU view data
+pointers confirmed no second pinned host allocation. Unsupported dtype, CPU
+device, non-eager execution, multiple requests, TP and alternate-backend cases
+were rejected. Existing 14 scheduler/cache CPU tests also passed.
+
+An initial test stopped before weight loading due to distributed configuration
+ordering. A second completed its assertions but hung in distributed teardown;
+that task-owned process was terminated. The final test uses explicit teardown
+and exited successfully. No results from failed/incomplete runs are substituted
+for the final report.
+
+The verification covers one real block using the actual vLLM loading path;
+whole-model startup, attention loading and all 48 layers together were not
+exercised. Next work is connecting the live expert computation to the shared
+cache, replacing the intentional execution rejection, then integrating proposal
+identities and pass lifecycle. Full-model inference remains unsupported here.
