@@ -1,0 +1,133 @@
+From 3e1f5ff7eb2706d8912b8546f77bf7ad509816c6 Mon Sep 17 00:00:00 2001
+From: Styves Barros Miranda <styves.barros@gmail.com>
+Date: Tue, 3 Nov 2026 05:05:02 +0000
+Subject: [PATCH] Expose existing readiness intervals and disable inactive
+ observation diagnostics
+
+---
+ CPU_BACKED_RESIDENCY.md                               | 10 ++++++++++
+ vllm/v1/worker/gpu/model_runner.py                    | 11 ++++++++---
+ vllm/v1/worker/gpu/proposal_identity.py               |  3 ++-
+ .../gpu/spec_decode/target_dependent_ar/speculator.py |  7 +++++++
+ 4 files changed, 27 insertions(+), 4 deletions(-)
+
+diff --git a/CPU_BACKED_RESIDENCY.md b/CPU_BACKED_RESIDENCY.md
+index 2b1c9b2..7ebb71b 100644
+--- a/CPU_BACKED_RESIDENCY.md
++++ b/CPU_BACKED_RESIDENCY.md
+@@ -78,3 +78,13 @@ admissions plus 5667 mandatory loads, 7587 total. All load/byte accounting balan
+ parameters. Five guided passes and two demand fallbacks completed without resets.
+ Total transfers increased in this request; no performance benefit is claimed.
+ See companion RESIDENCY.md and experiments/guided_comparison_v1 for details.
++
++Milestone 5 Phase A records host clone-enqueue and existing identity-readiness
++copy waits, without adding CUDA synchronizations or changing proposal math.
++Observers are explicitly inactive in later demand-mode blocks so reversed mode
++ordering cannot create spurious prediction-consumption/rejection diagnostics.
++Companion cache/scheduler instrumentation separates inclusive admission and
++planning/release times and audits load provenance; policy/lifecycle are unchanged.
++The companion Phase B streaming driver is CPU/fake-engine tested only and awaits
++a separately approved GPU pilot. No GPU evaluation was run in Phase A; full plan
++and exact commands are in companion PERFORMANCE_EVALUATION_PLAN.md.
+diff --git a/vllm/v1/worker/gpu/model_runner.py b/vllm/v1/worker/gpu/model_runner.py
+index 7ad39d5..4803192 100644
+--- a/vllm/v1/worker/gpu/model_runner.py
++++ b/vllm/v1/worker/gpu/model_runner.py
+@@ -1160,6 +1160,7 @@ class GPUModelRunner(LoRAModelRunnerMixin):
+                 'experiments/residency_ridge_alpha10000_v1/draft_ridge.npz'))
+         if hasattr(self._residency_proposals, 'observer'):
+             self._residency_proposals.observer.guided = guide == '1'
++            self._residency_proposals.observer.enabled = observe == '1'
+         return self._residency_proposals
+ 
+     def _remove_request(self, req_id: str) -> bool:
+@@ -2282,7 +2283,7 @@ class GPUModelRunner(LoRAModelRunnerMixin):
+         if (tracker := self._proposal_tracker()) is not None:
+             if not hasattr(self, '_residency_spec_stats'):
+                 self._residency_spec_stats = dict(proposals=0, proposed_tokens=0,
+-                    verifications=0, verified_tokens=0, accepted_tokens=0)
++                    verifications=0, verified_tokens=0, accepted_tokens=0, identity_readiness_ns=0)
+             stats = self._residency_spec_stats
+             drafts = input_batch.num_draft_tokens_per_req
+             if drafts is not None:
+@@ -2354,8 +2355,11 @@ class GPUModelRunner(LoRAModelRunnerMixin):
+             if (tracker := self._proposal_tracker()) is not None:
+                 envelopes = {}
+                 if self.speculator is not None:
++                    from time import perf_counter_ns
++                    readiness_start = perf_counter_ns()
+                     proposed = self.req_states.draft_tokens[input_batch.idx_mapping, :num_spec_tokens].cpu().tolist()
+                     starts = self.req_states.num_computed_tokens.gpu[input_batch.idx_mapping].cpu().tolist()
++                    self._residency_spec_stats['identity_readiness_ns'] += perf_counter_ns()-readiness_start
+                     self._residency_spec_stats['proposals'] += len(proposed)
+                     self._residency_spec_stats['proposed_tokens'] += sum(
+                         sum(t >= 0 for t in row) for row in proposed)
+@@ -2365,14 +2369,15 @@ class GPUModelRunner(LoRAModelRunnerMixin):
+                             or self.adaptive_verification is not None)
+                         if identity is not None:
+                             envelopes[rid] = identity
+-                            if hasattr(tracker, 'observer'):
++                            if hasattr(tracker, 'observer') and getattr(tracker.observer, 'enabled', True):
+                                 from time import perf_counter_ns
+                                 start_copy = perf_counter_ns()
+                                 steps = getattr(self.speculator, '_residency_features', None)
+                                 if steps is not None and len(steps) == 2:
+                                     features = torch.stack(steps, dim=0)[:, row].float().cpu().numpy()
+                                     copy_ns = perf_counter_ns()-start_copy
+-                                    tracker.observer.publish(identity, features, copy_ns)
++                                    tracker.observer.publish(identity, features, copy_ns,
++                                        getattr(self.speculator, '_residency_capture_enqueue_ns', 0))
+                                 else:
+                                     tracker.observer.discard('missing_capture')
+                 if self.speculator is not None:
+diff --git a/vllm/v1/worker/gpu/proposal_identity.py b/vllm/v1/worker/gpu/proposal_identity.py
+index 3006302..d8c409e 100644
+--- a/vllm/v1/worker/gpu/proposal_identity.py
++++ b/vllm/v1/worker/gpu/proposal_identity.py
+@@ -67,7 +67,8 @@ class ProposalTracker:
+             if hasattr(self, 'observer'):
+                 self.observer.discard('verification_mismatch', request_id)
+             return None
+-        if hasattr(self, 'observer') and not getattr(self.observer, 'guided', False):
++        if (hasattr(self, 'observer') and getattr(self.observer, 'enabled', True)
++                and not getattr(self.observer, 'guided', False)):
+             self.observer.consume(envelope)  # Guided mode consumes at runner pass start.
+         self.matched[request_id] = envelope
+         return deepcopy(envelope)
+diff --git a/vllm/v1/worker/gpu/spec_decode/target_dependent_ar/speculator.py b/vllm/v1/worker/gpu/spec_decode/target_dependent_ar/speculator.py
+index ca9852d..b640068 100644
+--- a/vllm/v1/worker/gpu/spec_decode/target_dependent_ar/speculator.py
++++ b/vllm/v1/worker/gpu/spec_decode/target_dependent_ar/speculator.py
+@@ -196,6 +196,7 @@ class TargetDependentARSpeculator(DraftModelSpeculator):
+              or os.getenv('VLLM_RESIDENCY_GUIDED', '0') == '1')
+             and self.method == 'eagle3' and not dummy_run and not is_profile
+             and num_speculative_tokens == 2 and input_batch.num_reqs == 1) else None
++        self._residency_capture_enqueue_ns = 0
+         num_reqs = input_batch.num_reqs
+         if num_speculative_tokens is None:
+             num_speculative_tokens = self.num_speculative_steps
+@@ -468,7 +469,10 @@ class TargetDependentARSpeculator(DraftModelSpeculator):
+ 
+         sample_hidden_states = last_hidden_states[last_token_indices]
+         if getattr(self, '_residency_features', None) is not None:
++            from time import perf_counter_ns
++            capture_start = perf_counter_ns()
+             self._residency_features.append(sample_hidden_states.detach().clone())
++            self._residency_capture_enqueue_ns += perf_counter_ns()-capture_start
+         self.draft_tokens[:num_reqs, 0] = self.sample_draft(
+             sample_hidden_states,
+             sample_src_positions,
+@@ -653,7 +657,10 @@ class TargetDependentARSpeculator(DraftModelSpeculator):
+         sample_hidden_states = last_hidden_states[:num_reqs]
+         sample_src_positions = self.sample_src_positions[:num_reqs]
+         if getattr(self, '_residency_features', None) is not None:
++            from time import perf_counter_ns
++            capture_start = perf_counter_ns()
+             self._residency_features.append(sample_hidden_states.detach().clone())
++            self._residency_capture_enqueue_ns += perf_counter_ns()-capture_start
+         draft_tokens = self.sample_draft(
+             sample_hidden_states,
+             sample_src_positions,
+-- 
+2.53.0
+

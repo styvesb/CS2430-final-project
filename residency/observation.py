@@ -24,7 +24,7 @@ class RidgeObserver:
         self.artifact_sha256 = None
         self.mailbox = PredictionMailbox(self)
         self.stats = dict(captured_proposals=0, predictions=0, matching_verifications=0,
-                          feature_copy_ns=0, preprocessing_ns=0, projection_ns=0)
+                          feature_copy_ns=0, preprocessing_ns=0, projection_ns=0, capture_enqueue_ns=0)
         self.rejected = {}
         self.samples = []
 
@@ -57,7 +57,7 @@ class RidgeObserver:
         if self.mailbox.pending is not None and self.mailbox.pending[0] not in identities:
             self.discard('stale_or_unsupported')
 
-    def publish(self, identity, features, copy_ns=0):
+    def publish(self, identity, features, copy_ns=0, capture_enqueue_ns=0):
         self.discard('superseded')
         if identity is None:
             return
@@ -74,6 +74,7 @@ class RidgeObserver:
             return
         self.stats['predictions'] += 1
         self.stats['feature_copy_ns'] += copy_ns
+        self.stats['capture_enqueue_ns'] += capture_enqueue_ns
         if len(self.samples)<128:
             self.samples.append(dict(identity=deepcopy(identity),feature_shape=list(features.shape),
                 feature_dtype=str(features.dtype),score_shape=list(scores.shape),score_dtype=str(scores.dtype),copy_ns=copy_ns,

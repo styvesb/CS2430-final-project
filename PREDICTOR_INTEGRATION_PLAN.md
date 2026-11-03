@@ -168,3 +168,9 @@ matched in all modes and all accounting/budget checks passed. Guided mode reduce
 mandatory loads but increased total transfers in this smoke; no benefit is
 claimed. See RESIDENCY.md for exact evidence and limitations. Milestone 5 remains
 unapproved and has not begun.
+
+Milestone 5 approval covers Phase A and Phase B preparation only. Instrumentation
+and CPU-tested per-request measurement preparation are implemented; see
+PERFORMANCE_EVALUATION_PLAN.md for the frozen validation pilot/baseline commands
+and timing definitions. GPU evaluation and the later parameter study have not
+run and require further approval.

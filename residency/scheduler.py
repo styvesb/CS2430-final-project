@@ -8,10 +8,17 @@ def measured_planning(method):
     @wraps(method)
     def wrapped(self, *args, **kwargs):
         start = perf_counter_ns()
+        admissions = self.metrics['speculative_admission_ns']
+        release = self.metrics['release_wait_ns']
         try:
             return method(self, *args, **kwargs)
         finally:
-            self.metrics["planning_admission_ns"] += perf_counter_ns()-start
+            elapsed = perf_counter_ns()-start
+            self.metrics['planning_admission_ns'] += elapsed
+            self.metrics['planning_release_wait_ns'] += self.metrics['release_wait_ns']-release
+            self.metrics['planning_control_ns'] += max(0, elapsed
+                - (self.metrics['speculative_admission_ns']-admissions)
+                - (self.metrics['release_wait_ns']-release))
     return wrapped
 
 
@@ -27,7 +34,9 @@ class ResidencyScheduler:
         self.lookahead, self.predicted_per_layer = lookahead, predicted_per_layer
         self.metrics = dict(predicted_experts_admitted=0, speculative_loads=0,
                             speculative_bytes=0, mandatory_loads=0, mandatory_bytes=0,
-                            planning_admission_ns=0)
+                            planning_admission_ns=0, planning_control_ns=0,
+                            speculative_admission_ns=0, mandatory_admission_ns=0,
+                            release_wait_ns=0, planning_release_wait_ns=0, demand_hits_on_speculative_load=0)
         self.active = False
         self.protected = set()
         self.locked = set()
@@ -75,6 +84,15 @@ class ResidencyScheduler:
         return min(candidates, key=lambda k: (
             k in self.protected, self._value(k), self.cache.recency[k], k))
 
+    def _admit(self, key, victim, kind):
+        start = perf_counter_ns()
+        try:
+            slot = self.cache.admit(key, victim)
+            self.cache.load_origin[key] = kind
+            return slot
+        finally:
+            self.metrics[kind+'_admission_ns'] += perf_counter_ns()-start
+
     def _advance(self):
         self.protected = {k for k in self.selected
                           if self.current <= k[0] < self.current + self.lookahead}
@@ -87,7 +105,7 @@ class ResidencyScheduler:
                 victim = self._victim(mandatory=False)
                 if victim is None or self._value(victim) >= self._value(key):
                     continue
-            self.cache.admit(key, victim)
+            self._admit(key, victim, 'speculative')
             self.metrics['predicted_experts_admitted'] += 1
             self.metrics['speculative_loads'] += 1
             self.metrics['speculative_bytes'] += self.cache.store.slot_bytes
@@ -115,6 +133,8 @@ class ResidencyScheduler:
         for key in sorted(keys):
             if key in self.cache.resident:
                 self.cache.hits += 1
+                if self.cache.load_origin.get(key) == 'speculative':
+                    self.metrics['demand_hits_on_speculative_load'] += 1
             else:
                 self.cache.misses += 1
                 victim = None
@@ -122,7 +142,7 @@ class ResidencyScheduler:
                     victim = self._victim(mandatory=True)
                     if victim is None:
                         raise RuntimeError("No evictable slot")
-                self.cache.admit(key, victim)
+                self._admit(key, victim, 'mandatory')
                 self.metrics['mandatory_loads'] += 1
                 self.metrics['mandatory_bytes'] += self.cache.store.slot_bytes
             self.used.add(key)
@@ -131,7 +151,9 @@ class ResidencyScheduler:
 
     def release_experts(self):
         """Call only after consuming a demand group, before reusing its slots."""
+        start = perf_counter_ns()
         self.cache.store.synchronize()
+        self.metrics['release_wait_ns'] += perf_counter_ns()-start
         for key in self.used:
             if key in self.cache.resident:
                 self.cache.touch(key)

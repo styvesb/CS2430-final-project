@@ -7,7 +7,7 @@ from .eagle_smoke import EagleDiagnostics
 
 
 class ComparisonWorker(EagleDiagnostics):
-    def set_residency_comparison_mode(self, mode):
+    def set_residency_comparison_mode(self, mode, preserve_cache=False):
         import torch
         if mode not in ('demand','observation','guided'):
             raise ValueError(mode)
@@ -27,9 +27,12 @@ class ComparisonWorker(EagleDiagnostics):
             for key in observer.stats:observer.stats[key]=0
             observer.rejected.clear();observer.samples.clear()
         runner._residency_spec_stats=dict(proposals=0,proposed_tokens=0,verifications=0,
-                                         verified_tokens=0,accepted_tokens=0)
+                                         verified_tokens=0,accepted_tokens=0,identity_readiness_ns=0)
         cache=execution.cache
-        cache.resident.clear();cache.recency.clear();cache.clock=0
+        if not preserve_cache:
+            cache.resident.clear();cache.recency.clear();cache.clock=0
+            cache.load_origin.clear()
+        for key in execution.store.timing:execution.store.timing[key]=0
         cache.hits=cache.misses=cache.loads=cache.evictions=0
         for key in execution.scheduler.metrics:execution.scheduler.metrics[key]=0
         for key in execution.lifecycle:execution.lifecycle[key]=0

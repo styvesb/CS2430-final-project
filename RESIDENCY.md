@@ -1078,3 +1078,44 @@ GPU-tested. Mode transitions/cache resets are comparison-only controls; producti
 configuration should be fixed for a worker. No asynchronous transfers, overlap,
 performance evaluation, horizon correction or Milestone 5 work was implemented.
 Milestone 4 is complete; further work requires approval.
+
+## Milestone 5 Phase A — measurement preparation only
+
+Audit confirmed that a speculative load followed by demand is a hit, not another
+mandatory load. New CPU coverage checks this explicitly. Load-origin tags count
+that demand-hit subset without affecting eviction decisions. Existing successful
+load/byte invariants also passed on all saved Milestone 4 reports. Guided pass
+ownership and fallback remain unchanged and their prior tests pass.
+
+Added host-clock decomposition for speculative/mandatory admission, existing
+load fences/copies, planning control/release waits, feature clone enqueue and
+existing identity-readiness waits. No new CUDA synchronization was added to the
+normal path. A mode-switch diagnostic bug was also fixed: an existing observer
+is inactive when both observation/guidance are disabled, avoiding spurious score
+consumption/rejections in later demand-only blocks.
+
+`residency.measurement` provides CPU request clocks and accounting checks;
+`residency.performance_eval` prepares frozen validation plans and a future GPU
+streaming driver. Offline enqueue forces FINAL_ONLY, so that driver uses the V1
+engine cumulative-output API for client TTFT/decode observation. It is CPU-tested
+with fake streaming outputs but has not been GPU-exercised. No GPU evaluation ran
+in Phase A. Original installed vLLM, `.venv`, Ridge weights, dataset and policies
+are preserved. Full commands, prompt IDs, timing definitions, cold/warm policy,
+memory/runtime/cost estimates and approval gates are in
+[PERFORMANCE_EVALUATION_PLAN.md](PERFORMANCE_EVALUATION_PLAN.md).
+
+Prepared CPU-only manifests: `experiments/performance_pilot_plan_v2/manifest.json`
+and `experiments/performance_plan_v3/manifest.json`. Pilot: one validation prompt,
+6 measured / 12 total requests. Full baseline: three validation prompts,
+36 measured / 72 total requests with reversed mode order across two repeats.
+Neither GPU command was run. Phase B requires approval, preferably for the API
+pilot first; Phase C decisions are deferred until fixed-baseline measurements.
+
+Phase A preservation: vLLM commit `3e1f5ff`, exported as
+`patches/cpu_expert_loading/0008-measurement-preparation.patch` (apply after
+0001–0007). The final complete CPU suite passed **105 tests**; persistent log:
+`experiments/milestone5_phaseA_cpu_tests.log`. Both frozen manifests were prepared
+on CPU, and the changed Python sources passed parse/whitespace checks. The
+original installed vLLM source hash inventory remains unchanged. There are no new
+GPU timing results from this phase, and the evaluation driver must pass its live
+streaming pilot before full baseline results can be trusted.
