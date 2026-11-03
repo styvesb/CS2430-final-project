@@ -1119,3 +1119,13 @@ on CPU, and the changed Python sources passed parse/whitespace checks. The
 original installed vLLM source hash inventory remains unchanged. There are no new
 GPU timing results from this phase, and the evaluation driver must pass its live
 streaming pilot before full baseline results can be trusted.
+
+### Phase C1 instrumentation status
+
+Bounded per-load lifecycle tracking, eviction-to-reload links, categorized host
+transfer/fence timers and scheduler component counters are implemented in the
+project integration layer. Existing cache decisions, pass ownership and blocking
+transfer fences are preserved; isolated vLLM source requires no changes. See
+`PERFORMANCE_EVALUATION_PLAN.md` under Phase C1 for metric definitions, nesting,
+warm-cache cohort handling and bounded-history limitations. GPU validation and
+performance evaluation of this instrumentation remain pending approval.

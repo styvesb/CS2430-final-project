@@ -22,6 +22,19 @@ def measured_planning(method):
     return wrapped
 
 
+def measured_component(name):
+    def decorate(method):
+        @wraps(method)
+        def wrapped(self, *args, **kwargs):
+            start = perf_counter_ns()
+            try:
+                return method(self, *args, **kwargs)
+            finally:
+                self.metrics[name] += perf_counter_ns()-start
+        return wrapped
+    return decorate
+
+
 class ResidencyScheduler:
     def __init__(self, cache, *, layers=48, experts=128, lookahead=4, predicted_per_layer=8):
         if layers < 1 or experts < 1 or lookahead < 1 or not 0 <= predicted_per_layer <= experts:
@@ -38,6 +51,12 @@ class ResidencyScheduler:
                             speculative_admission_ns=0, mandatory_admission_ns=0,
                             release_wait_ns=0, planning_release_wait_ns=0, demand_hits_on_speculative_load=0)
         self.active = False
+        self.metrics.update(prediction_ranking_ns=0, protection_rebuild_ns=0,
+                            candidate_sort_ns=0, victim_selection_ns=0,
+                            victim_selection_calls=0, victim_candidates_examined=0,
+                            advance_calls=0, candidates_examined=0,
+                            skipped_resident=0, skipped_no_victim=0,
+                            skipped_lower_value=0, demand_ready_wait_ns=0)
         self.protected = set()
         self.locked = set()
         self.used = set()
@@ -54,13 +73,16 @@ class ResidencyScheduler:
                 raise ValueError("Expected finite (layers, experts) scores")
         self.scores = scores
         self.selected = set()
+        start = perf_counter_ns()
         if scores is not None:
             for layer in range(self.layers):
                 # Equal scores favor existing residency, then stable expert ID.
                 ranked = sorted(range(self.experts), key=lambda e: (
                     -scores[layer, e], (layer, e) not in self.cache.resident, e))
                 self.selected.update((layer, e) for e in ranked[:self.predicted_per_layer])
+        self.metrics['prediction_ranking_ns'] += perf_counter_ns()-start
         self.active, self.current = True, 0
+        self.cache.tracker.begin_pass()
         self.prepared = False
         self._advance()
 
@@ -75,35 +97,50 @@ class ResidencyScheduler:
             return (0, 0, 0.)
         return (1, -key[0], float(self.scores[key]))
 
+    @measured_component('victim_selection_ns')
     def _victim(self, *, mandatory):
+        self.metrics['victim_selection_calls'] += 1
         candidates = set(self.cache.resident) - self.locked
         if not mandatory:
             candidates -= self.protected
         if not candidates:
             return None
+        self.metrics['victim_candidates_examined'] += len(candidates)
         return min(candidates, key=lambda k: (
             k in self.protected, self._value(k), self.cache.recency[k], k))
 
     def _admit(self, key, victim, kind):
         start = perf_counter_ns()
         try:
-            slot = self.cache.admit(key, victim)
+            slot = self.cache.admit(key, victim, kind=kind)
             self.cache.load_origin[key] = kind
             return slot
         finally:
             self.metrics[kind+'_admission_ns'] += perf_counter_ns()-start
 
     def _advance(self):
+        self.metrics['advance_calls'] += 1
+        start = perf_counter_ns()
         self.protected = {k for k in self.selected
                           if self.current <= k[0] < self.current + self.lookahead}
-        for key in sorted(self.protected, key=lambda k: (
-                k[0], -self.scores[k], k not in self.cache.resident, k[1])):
+        self.metrics['protection_rebuild_ns'] += perf_counter_ns()-start
+        start = perf_counter_ns()
+        candidates = sorted(self.protected, key=lambda k: (
+                k[0], -self.scores[k], k not in self.cache.resident, k[1]))
+        self.metrics['candidate_sort_ns'] += perf_counter_ns()-start
+        for key in candidates:
+            self.metrics['candidates_examined'] += 1
             if key in self.cache.resident:
+                self.metrics['skipped_resident'] += 1
                 continue
             victim = None
             if len(self.cache.resident) == self.cache.capacity:
                 victim = self._victim(mandatory=False)
-                if victim is None or self._value(victim) >= self._value(key):
+                if victim is None:
+                    self.metrics['skipped_no_victim'] += 1
+                    continue
+                if self._value(victim) >= self._value(key):
+                    self.metrics['skipped_lower_value'] += 1
                     continue
             self._admit(key, victim, 'speculative')
             self.metrics['predicted_experts_admitted'] += 1
@@ -146,7 +183,10 @@ class ResidencyScheduler:
                 self.metrics['mandatory_loads'] += 1
                 self.metrics['mandatory_bytes'] += self.cache.store.slot_bytes
             self.used.add(key)
+            self.cache.tracker.demand(key)
+        start = perf_counter_ns()
         self.cache.store.synchronize()
+        self.metrics['demand_ready_wait_ns'] += perf_counter_ns()-start
         return {key[1]: self.cache.resident[key] for key in keys}
 
     def release_experts(self):
@@ -175,10 +215,11 @@ class ResidencyScheduler:
             raise RuntimeError("No active pass")
         if self.current != self.layers:
             raise RuntimeError("Incomplete pass; use abort_pass on failure")
-        self.abort_pass()
+        self.abort_pass(completed=True)
 
-    def abort_pass(self):
+    def abort_pass(self, *, completed=False):
         self.release_experts()
+        self.cache.tracker.end_pass(aborted=not completed)
         self.active = False
         self.protected.clear()
         self.selected = set()

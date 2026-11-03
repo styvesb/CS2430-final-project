@@ -11,6 +11,19 @@ def audit_accounting(account, slot_bytes):
     for kind in ('speculative','mandatory'):
         if m[kind+'_bytes'] != m[kind+'_loads']*slot_bytes:
             raise ValueError('Expert transfer byte accounting mismatch')
+    timing=account.get('transfer_timing',{})
+    if 'speculative_pre_copy_wait_ns' in timing:
+        for phase in ('pre_copy_wait','blocking_copy','post_copy_wait'):
+            if timing[phase+'_ns'] != sum(timing[k+'_'+phase+'_ns'] for k in
+                                          ('speculative','mandatory','unclassified')):
+                raise ValueError('Transfer timing partition mismatch')
+    lifecycle=account.get('load_lifecycle')
+    if lifecycle is not None:
+        c=lifecycle['counts']
+        if c.get('speculative_loads',0) != m['speculative_loads'] or c.get('mandatory_loads',0) != m['mandatory_loads']:
+            raise ValueError('Load lifecycle/accounting mismatch')
+        if c.get('speculative_loads',0) != c['speculative_unique_used']+c['speculative_never_used_so_far']:
+            raise ValueError('Speculative usefulness partition mismatch')
     return True
 
 

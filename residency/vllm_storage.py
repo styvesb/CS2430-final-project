@@ -80,6 +80,7 @@ class CachedExecution:
         return dict(guided=self.guided, lifecycle=dict(self.lifecycle),
                     fallback_reasons=dict(self.fallback_reasons), scheduler=dict(self.scheduler.metrics),
                     transfer_timing=dict(self.store.timing),
+                    load_lifecycle=self.cache.tracker.diagnostics(),
                     cache_loads=self.cache.loads, cache_hits=self.cache.hits,
                     cache_misses=self.cache.misses, cache_evictions=self.cache.evictions)
 

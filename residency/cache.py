@@ -18,6 +18,10 @@ class TorchExpertStore:
         if not weights:
             raise ValueError("No expert weights")
         self.timing = dict(pre_copy_wait_ns=0, blocking_copy_ns=0, post_copy_wait_ns=0)
+        for kind in ('speculative', 'mandatory', 'unclassified'):
+            for phase in ('pre_copy_wait', 'blocking_copy', 'post_copy_wait', 'eviction_wait'):
+                self.timing[kind+'_'+phase+'_ns'] = 0
+        self.timing_kind = 'unclassified'
         self.device = torch.device(device)
         sample = next(iter(weights.values()))
         if not sample:
@@ -61,6 +65,9 @@ class TorchExpertStore:
         self.timing['pre_copy_wait_ns'] += ready-start
         self.timing['blocking_copy_ns'] += copied-ready
         self.timing['post_copy_wait_ns'] += end-copied
+        for phase, elapsed in (('pre_copy_wait', ready-start),
+                               ('blocking_copy', copied-ready), ('post_copy_wait', end-copied)):
+            self.timing[self.timing_kind+'_'+phase+'_ns'] += elapsed
 
 
 class ExpertCache:
@@ -71,6 +78,8 @@ class ExpertCache:
         self.recency = {}
         self.clock = 0
         self.hits = self.misses = self.loads = self.evictions = 0
+        from .load_tracking import LoadTracker
+        self.tracker = LoadTracker()
 
     @property
     def capacity(self):
@@ -80,15 +89,19 @@ class ExpertCache:
         self.clock += 1
         self.recency[key] = self.clock
 
-    def admit(self, key, victim=None):
+    def admit(self, key, victim=None, *, kind='unclassified'):
         if key not in self.store.weights:
             raise KeyError(key)
         if key in self.resident:
             return self.resident[key]
+        load_id = self.tracker.reserve_id()
         if len(self.resident) == self.capacity:
             if victim not in self.resident:
                 raise ValueError("Full cache needs an explicit resident victim")
+            start = perf_counter_ns()
             self.store.synchronize()
+            self.store.timing[kind+'_eviction_wait_ns'] += perf_counter_ns()-start
+            self.tracker.evict(victim, dict(load_id=load_id, key=key, origin=kind))
             slot = self.resident.pop(victim)
             self.recency.pop(victim, None)
             self.load_origin.pop(victim, None)
@@ -97,9 +110,14 @@ class ExpertCache:
             slot = next(i for i in range(self.capacity) if i not in self.resident.values())
         # Publish only after all tensors have arrived; failed copies leave a
         # free slot, never a mapping to partially overwritten weights.
-        self.store.load(key, slot)
+        self.store.timing_kind = kind
+        try:
+            self.store.load(key, slot)
+        finally:
+            self.store.timing_kind = 'unclassified'
         self.resident[key] = slot
         self.load_origin[key] = 'unclassified'
         self.loads += 1
+        self.tracker.loaded(key, load_id, kind)
         self.touch(key)
         return slot

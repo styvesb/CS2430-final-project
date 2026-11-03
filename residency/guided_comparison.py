@@ -29,6 +29,7 @@ class ComparisonWorker(EagleDiagnostics):
         runner._residency_spec_stats=dict(proposals=0,proposed_tokens=0,verifications=0,
                                          verified_tokens=0,accepted_tokens=0,identity_readiness_ns=0)
         cache=execution.cache
+        cache.tracker.reset_request(preserve_cache)
         if not preserve_cache:
             cache.resident.clear();cache.recency.clear();cache.clock=0
             cache.load_origin.clear()

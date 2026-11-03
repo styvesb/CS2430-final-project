@@ -204,3 +204,77 @@ propose a small validation-only top-K study; consider window changes only if the
 measured admission/protection behavior justifies them. No sweep, K/window changes,
 held-out evaluation or predictor training is implemented in Phase A. GPU execution
 and any Phase C study require approval.
+
+## Phase C1 — bounded instrumentation (CPU validation only)
+
+The cache now exposes `execution.load_lifecycle`. Load IDs increase for the
+lifetime of the cache, including across request counter resets. An attempted
+transfer reserves an ID; failed transfers may leave gaps, but never publish a
+successful load. Each resident record has its expert key, origin, load pass,
+first demand pass/use ordinal, demand-use count and residency status. Demand use
+means a unique expert lookup in a successfully ensured token group, not a token
+count or kernel-completion timestamp. Failed requests cannot establish useful
+execution and must be excluded from comparisons.
+
+`speculative_unique_used` counts each newly loaded speculative instance once;
+`speculative_never_used_so_far` includes unused evicted instances and unused
+residents. The latter may still become useful later. Evicted speculative used /
+never-used counters and resident used / never-used counts partition the request's
+new speculative-load cohort. Repeated hits remain available through the existing
+lookup counter. Warm-cache reset preserves load IDs and lifetime use state but
+marks resident instances as carried; their first-use events are reported
+separately and do not enter the new-load usefulness denominator.
+
+Eviction events retain victim ID/origin/use state and the initiating admission's
+reserved load ID, expert and origin. A mandatory load links to the latest eviction
+of that expert in the same pass; `observed_mandatory_reloads` and
+`reloads_after_{speculative,mandatory,unclassified}_admission` count these observed
+sequences. They do not establish counterfactual avoidability. Completed/aborted
+pass events snapshot surviving residents; request diagnostics snapshot current
+residency after the request. Abort snapshots are explicitly marked.
+
+Memory is bounded: live records are limited by cache capacity, the current-pass
+last-eviction map by the fixed expert universe, and recent event history by 128
+entries. Each completion event contains at most one cache's worth of residents.
+`events_dropped` reports history truncation. Aggregate counters remain exact;
+full per-load histories are intentionally unavailable once samples roll off.
+Cold comparison resets clear tracker state; warm resets retain carried metadata.
+
+Transfer timers now partition each existing `pre_copy_wait_ns`,
+`blocking_copy_ns` and `post_copy_wait_ns` into speculative, mandatory and
+unclassified components. The pooled values are aliases for the sum, not extra
+intervals to add. `{origin}_eviction_wait_ns` measures the separate, pre-existing
+slot-eviction fence. No fence was added or removed, and copies remain blocking.
+Scheduler `demand_ready_wait_ns` measures its existing post-ensure fence;
+`release_wait_ns` retains existing group/pass release fences. Admission times
+include transfers, eviction fences and diagnostic bookkeeping: do not add their
+nested transfer breakdowns to them. All values are host wall times, not isolated
+GPU DMA duration or CPU time.
+
+Scheduler detail adds `prediction_ranking_ns`, `protection_rebuild_ns`,
+`candidate_sort_ns`, `victim_selection_ns`, `advance_calls`,
+`candidates_examined`, `victim_selection_calls`, `victim_candidates_examined`,
+`skipped_resident`, `skipped_no_victim` and `skipped_lower_value`.
+Examined advance candidates partition into the three skip categories plus
+successful speculative admissions on successful runs. Victim-selection timing
+includes both demand and speculative calls; these component timers are nested
+inside existing planning/demand timing, not additive top-level request phases.
+Uninstrumented planning work and timer overhead remain in scheduler control.
+
+CPU validation command (no GPU/model loading):
+
+```bash
+OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 CUDA_VISIBLE_DEVICES='' \
+  .venv/bin/python -m unittest discover -s tests -v
+```
+
+This instrumentation adds Python bookkeeping overhead that has not been measured
+on GPU. Historical Phase B artifacts are unchanged and cannot retroactively
+provide unique usefulness or categorized fence measurements. A new experiment
+requires approval; no GPU benchmark was run for Phase C1.
+
+Final Phase C1 CPU validation: **117 tests passed**, including 10 focused tests
+in `tests/test_load_tracking.py`. Persistent log:
+`experiments/phaseC1_cpu_tests_final.log`. Whitespace checks passed. The existing
+CPU execution fixture retained identical outputs, 60 loads and 58 evictions
+under its 288-byte synthetic budget.
