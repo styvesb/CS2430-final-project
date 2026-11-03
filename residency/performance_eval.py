@@ -67,11 +67,14 @@ def request(llm,prompt,params):
     # API retains CUMULATIVE output; rendering/tokenization stay inside E2E.
     from uuid import uuid4
     timer=RequestClock()
-    request_ids=[llm.llm_engine.add_request(uuid4().hex,prompt,params)]
+    external_request_id=uuid4().hex
+    # add_request returns an internal ID with a randomized suffix. Streamed
+    # RequestOutput objects carry the supplied external ID instead.
+    llm.llm_engine.add_request(external_request_id,prompt,params)
     final=None
     while llm.llm_engine.has_unfinished_requests():
         for response in llm.llm_engine.step():
-            if response.request_id in request_ids and response.outputs:
+            if response.request_id == external_request_id and response.outputs:
                 timer.observe(len(response.outputs[0].token_ids))
                 if response.finished:final=response
     timing=timer.finish()

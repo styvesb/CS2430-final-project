@@ -1,8 +1,9 @@
-# Milestone 5 — Phase A complete; Phase B awaiting approval
+# Milestone 5 — Phase A complete; Phase B pilot wrapper fixed on CPU
 
-No GPU experiment was launched for Phase A. The new streaming GPU driver and
-instrumentation have CPU coverage but are not yet validated on a live engine.
-Do the API pilot before approving the full baseline. All work remains on the
+No GPU experiment was launched for Phase A. The approved Phase B API pilot failed
+in its streaming wrapper during the first unmeasured demand warmup. The CPU fix
+below requires a separately approved GPU pilot retry before the full baseline.
+All work remains on the
 existing project and isolated vLLM feature branches; installed vLLM and `.venv`
 are preserved. No downloads, retraining or dataset changes are required.
 
@@ -112,7 +113,36 @@ inference, even if the observer object remains allocated from a prior mode.
 Those paths already exist; preparation refuses overwrites. Use new paths when
 regenerating. Preparation reads only local prompt metadata; it loads no model.
 
-## GPU pilot — approval required, not run
+## GPU pilot — first attempt failed; retry requires approval
+
+The approved first attempt used the command below and validated the frozen
+manifest: `alpaca_002962` is a validation prompt, with 12 planned requests (6
+measured). Each mode has one warmup, measured cold request, primer and measured
+warm request. It failed with `RuntimeError: No final output` before any measured
+records were saved. Preserve `experiments/performance_pilot_v1.log` and the
+`manifest.json`, `run_info.json` and `failure_report.json` in
+`experiments/performance_pilot_v1/`. Latency, output equivalence, acceptance and
+transfer accounting were not established. Both processes exited; no retry or
+larger baseline was launched.
+
+Root cause: isolated vLLM's `InputProcessor.assign_request_id()` preserves the
+supplied UUID as `external_req_id` and adds a random suffix to the internal ID.
+`LLMEngine.add_request()` returns that internal ID, whereas the output processor
+sets `RequestOutput.request_id` to the external ID. The wrapper incorrectly
+filtered outputs using the returned internal ID, discarding matching streamed
+responses. The original fake engine used identical IDs and missed this contract.
+
+The wrapper now retains the supplied external UUID for filtering. Its current
+flow needs no returned internal ID for bookkeeping. CPU regression tests use
+different internal/external IDs, ignore unrelated and internal-ID outputs,
+retain the correct final response, reject partial/empty/unmatched streams, and
+check exact fake-clock TTFT, decode delivery, completion tail and token counts.
+The focused suite passed 9 tests; the complete CPU suite passed 107 tests (log:
+`experiments/phaseB_stream_id_fix_cpu_tests.log`). No model, cache, scheduler,
+Ridge or vLLM source changes accompany this fix. Live validation remains pending.
+
+This is the original attempted command; its output directory already exists.
+A separately approved retry must use new output/log paths to preserve evidence.
 
 ```bash
 OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 VECLIB_MAXIMUM_THREADS=4 \

@@ -68,6 +68,58 @@ class MeasurementTests(unittest.TestCase):
         self.assertEqual(timing['output_tokens'],2)
         self.assertEqual(len(timing['delivery_events']),2)
 
+    def test_stream_filters_external_id_and_times_matching_deliveries(self):
+        class Engine:
+            def add_request(self,request_id,prompt,params):
+                self.external_id=request_id;self.internal_id=request_id+'-internal'
+                self.index=0
+                return self.internal_id
+            def has_unfinished_requests(self):return self.index<2
+            def step(self):
+                self.index+=1
+                matching=NS(request_id=self.external_id,finished=self.index==2,
+                            outputs=[NS(token_ids=list(range(1 if self.index==1 else 4)))])
+                if matching.finished:self.final=matching
+                # Even finished outputs and outputs carrying the returned
+                # internal ID must not affect this request's tokens or clock.
+                return [NS(request_id=self.internal_id,finished=True,
+                           outputs=[NS(token_ids=list(range(99)))]),
+                        matching,NS(request_id='unrelated',finished=True,
+                                    outputs=[NS(token_ids=list(range(100)))])]
+        engine=Engine()
+        ticks=iter([0,10_000_000,30_000_000,35_000_000])
+        with patch('residency.performance_eval.RequestClock',
+                   side_effect=lambda:RequestClock(lambda:next(ticks))):
+            result,timing=request(NS(llm_engine=engine),'fixture',None)
+        self.assertNotEqual(engine.external_id,engine.internal_id)
+        self.assertIs(result,engine.final)
+        self.assertEqual(timing['output_tokens'],4)
+        self.assertEqual(timing['ttft_ms'],10)
+        self.assertEqual(timing['decode_delivery_ms'],20)
+        self.assertEqual(timing['request_latency_ms'],35)
+        self.assertEqual(timing['completion_tail_ms'],5)
+        self.assertEqual(timing['amortized_decode_ms_per_token_after_first'],20/3)
+        self.assertEqual(timing['delivery_events'],[
+            dict(elapsed_ms=10,cumulative_tokens=1),
+            dict(elapsed_ms=30,cumulative_tokens=4)])
+
+    def test_incomplete_streams_raise_without_matching_final_output(self):
+        for case in ('partial','unrelated_final','empty_final','no_outputs'):
+            with self.subTest(case=case):
+                class Engine:
+                    def add_request(self,request_id,prompt,params):
+                        self.external_id=request_id;self.done=False
+                        return request_id+'-internal'
+                    def has_unfinished_requests(self):return not self.done
+                    def step(self):
+                        self.done=True
+                        if case=='no_outputs':return []
+                        return [NS(request_id='unrelated' if case=='unrelated_final' else self.external_id,
+                                   finished=case!='partial',
+                                   outputs=[] if case=='empty_final' else [NS(token_ids=[1])])]
+                with self.assertRaisesRegex(RuntimeError,'No final output'):
+                    request(NS(llm_engine=Engine()),'fixture',None)
+
     def test_frozen_plan_rejects_split_or_budget_changes(self):
         import json,tempfile
         from pathlib import Path
