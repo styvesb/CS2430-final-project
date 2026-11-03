@@ -1,7 +1,7 @@
 {
   "project_base_commit": "5f0425a52b4d3e5b00a75b020c5532a13383053d",
   "upstream_commit": "5df63a7203cdb9328d824a27b682e77c7b9928be",
-  "feature_commit": "b57c2b4b55c5801c09716abd948b55a219863400",
+  "feature_commit": "810bad7000b672042e7350b2fc445cbb45ef95f5",
   "feature_branch": "feature/cpu-backed-experts",
   "environment": ".venv-residency",
   "python": "3.14.4 (main, Aug 20 2026, 10:41:58) [GCC 15.2.0]",
@@ -13,5 +13,8 @@
   "execution_patch": "patches/cpu_expert_loading/0002-live-cached-execution.patch",
   "vendored_supplement_script": "scripts/repair_vendored_sources.py",
   "vendored_supplement_inventory": "experiments/vendored_source_repair.json",
-  "block_execution_validation": "experiments/live_block_v2/results.json"
+  "block_execution_validation": "experiments/live_block_v2/results.json",
+  "execution_feature_commit": "b57c2b4b55c5801c09716abd948b55a219863400",
+  "preservation_patch": "patches/cpu_expert_loading/0003-preserve-milestone.patch",
+  "full_model_validation": "experiments/live_full_model_v4/results.json"
 }

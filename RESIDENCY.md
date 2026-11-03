@@ -1,9 +1,11 @@
 # Verify-Pass Residency prototype
 
-Status: CPU-tested cache, scheduler, routed execution adapter, and predictor
-handoff, plus isolated real-weight GPU execution. This is **not yet an enabled
-vLLM worker integration**. Real checkpoint expert execution through the cache
-is validated below; full-model output equivalence has not been tested.
+Status: live demand-only CPU-backed execution is validated, including a saved
+full Qwen3 smoke generating `" Paris."` with one shared 72 MiB expert cache.
+Six complete-block comparisons were bit-identical to resident vLLM. Full-model
+numerical equivalence and performance improvements have not been established.
+Earlier milestone sections below describe historical states; the latest verified
+status and predictor integration proposal are recorded at the end.
 
 ## Run the correctness example
 
@@ -528,3 +530,70 @@ A fully resident BF16 Qwen checkpoint is about 56.87 GiB before runtime overhead
 so it cannot fit on the 48 GiB L40S; the exact complete-block comparison is the
 numerical reference. Full-model generation alone does not establish full-model
 output equivalence.
+
+
+## Preserved full-model v4 milestone (2026-11-03)
+
+Both repositories were clean at audit: project `d794c86` on
+`feature/verify-pass-residency`, vLLM `b57c2b4` on `feature/cpu-backed-experts`.
+These already contain the validated execution implementation; this preservation
+step adds documentation, not a new runtime feature. Project origin is
+`git@github.com:styvesb/CS2430-final-project.git`; vLLM origin is
+`https://github.com/vllm-project/vllm.git`. Neither repository was pushed.
+
+Inspected `experiments/live_full_model_v4/results.json` and `generation.json`:
+both agree on prompt `The capital of France is`, token IDs `[12095,13]`, and
+output `" Paris."`. Saved diagnostics report:
+
+| Field | Value |
+|---|---:|
+| Executed MoE layers | 0–47 (all 48) |
+| Pinned CPU expert parameters | 96 |
+| Expert GPU parameter bytes outside cache | 0 |
+| Global cache payload bytes | 75,497,472 (72 MiB) |
+| Demand hits / misses | 525 / 2,163 |
+| Evictions | 2,155 |
+| Total torch GPU allocated bytes | 23,554,990,592 |
+
+The expert budget is distinct from total GPU allocation, which includes ordinary
+parameters, KV cache, activations and workspaces. Counters and layer coverage
+include profiling/warmup as well as generation; they are not request-only
+measurements, hit-rate evaluation, or evidence of improved latency.
+
+Configuration in the committed `residency/full_model_smoke.py`: local
+`models/qwen3-target` (Qwen3-30B-A3B), single L40S (reported run hardware), BF16,
+one request, eager, no compilation/graphs/quantization/speculation, Triton MoE,
+seed 2430, max model length 64, max batched tokens 64, GPU utilization setting
+0.5, greedy sampling and two output tokens. Environment flags are
+`VLLM_CPU_BACKED_EXPERTS=1`, `VLLM_CPU_EXPERT_CACHE_BYTES=75497472`.
+Named `DiagnosticWorkerExtension.get_residency_diagnostics` avoids callable RPC
+serialization. Reports match the script's ownership/pass checks, including one
+shared context and completed pass state. The report does not independently embed
+all configuration fields or hardware metadata; configuration provenance here is
+the committed script and supplied run context.
+
+SHA-256 of saved evidence (artifacts remain ignored):
+
+- `results.json`: `25053fe5911139ae84f2174e976b10517e6cba487691db86d16ddb81d06073f1`
+- `generation.json`: `4181f2ea78c8ede143f073f54362c2ca9ae38d1ae99519159aa89919ea63230f`
+
+The supplied run context states that main and engine processes exited. The
+reported `/tmp/live-full-v4.log` is absent in this session, so shutdown cannot be
+independently rechecked from that log. No GPU rerun was launched to replace this
+missing evidence. The saved reports were checked directly and consistently.
+All 78 existing lightweight CPU tests passed during preservation using:
+
+```bash
+OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 VECLIB_MAXIMUM_THREADS=4 \
+  .venv/bin/python -m unittest discover -s tests
+```
+
+A fully resident BF16 full-model reference exceeds L40S capacity. Valid generation
+and isolated exact comparisons do not prove full-model numerical equivalence.
+The current implementation still rejects speculation; its layer-0 pass start
+and zero predicted candidates require deliberate integration changes.
+
+The concrete next-stage design is [PREDICTOR_INTEGRATION_PLAN.md](PREDICTOR_INTEGRATION_PLAN.md).
+It is a proposal only. First recommended implementation: proposal identity
+transport/reset semantics with fake CPU batches, before enabling speculation,
+Ridge computation or prediction-guided residency. Implementation awaits approval.
