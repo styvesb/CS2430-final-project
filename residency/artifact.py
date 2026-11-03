@@ -1,12 +1,15 @@
 """NumPy-only exported Ridge inference. No sklearn/training/runtime dependency."""
 from pathlib import Path
 import json
+import hashlib
 import numpy as np
 
 
 class RidgeArtifact:
-    def __init__(self, path):
+    def __init__(self, path, *, expected_sha256=None):
         self.path = Path(path)
+        if expected_sha256 is not None and hashlib.sha256(self.path.read_bytes()).hexdigest() != expected_sha256:
+            raise ValueError('Ridge artifact SHA-256 mismatch')
         with np.load(self.path, allow_pickle=False) as data:
             self.metadata = json.loads(str(data['metadata_json']))
             self.coef = data['coef'].copy()
@@ -26,7 +29,7 @@ class RidgeArtifact:
                 or self.coef.dtype != np.float32 or self.intercept.dtype != np.float32):
             raise ValueError('Invalid draft Ridge artifact')
 
-    def predict(self, draft_features):
+    def preprocess(self, draft_features):
         features = np.asarray(draft_features)
         if features.shape != (2, 2048) or not np.isfinite(features).all():
             raise ValueError('Expected finite (2,2048) draft features')
@@ -34,11 +37,19 @@ class RidgeArtifact:
             x = features.astype(np.float16).astype(np.float32).reshape(1, 4096)
         if not np.isfinite(x).all():
             raise ValueError('Features overflow float16')
-        # sklearn StandardScaler transforms float32 inputs in place, including
-        # rounding after each operation. Do not fuse normalization into weights.
-        x -= self.mean
-        x /= self.scale
+        # sklearn 1.9 StandardScaler casts its parameters to the input dtype
+        # before each in-place operation. Preserve both rounding boundaries.
+        x -= self.mean.astype(np.float32)
+        x /= self.scale.astype(np.float32)
+        return x
+
+    def project(self, x):
+        if x.shape != (1,4096) or x.dtype != np.float32:
+            raise ValueError('Expected preprocessed float32 (1,4096) input')
         scores = (x @ self.coef.T + self.intercept).reshape(48, 128)
         if not np.isfinite(scores).all():
             raise ValueError('Non-finite prediction')
         return scores
+
+    def predict(self, draft_features):
+        return self.project(self.preprocess(draft_features))

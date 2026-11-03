@@ -775,3 +775,142 @@ comparisons were exact. No performance improvement is claimed. Milestone 3
 (feature capture and Ridge observation mode) remains unimplemented and requires
 approval. Future baseline/guided comparisons must both use this EAGLE setup,
 synchronous scheduling, equal expert budgets and equal instrumentation.
+
+## Milestone 3 interface: Ridge observation only
+
+`VLLM_RESIDENCY_OBSERVE=1` enables observation (default `0`), requires
+`VLLM_RESIDENCY_PROPOSAL_IDENTITY=1`, and validates the existing supported
+CPU-backed EAGLE-3 configuration. All Milestone 2 constraints remain: synchronous
+scheduling, two draft tokens, single request/GPU, BF16/eager and a 72 MiB global
+expert cache. This path never invokes speculative admission or passes scores to
+the scheduler; `CachedExecution`, its pass ownership and zero predicted candidates
+are unchanged. `DraftResidencyController` is deliberately not called because it
+owns scheduling passes; observation reuses only `PredictionMailbox`.
+
+Capture is in `target_dependent_ar/speculator.py`: clone the draft model's
+`sample_hidden_states` immediately before the first `sample_draft` in prefill,
+and immediately before `sample_draft` in `_generate_draft` for step 1. Both eager
+AR decode-metadata paths reach that second point. These are draft model outputs,
+not the target/auxiliary inputs that are combined to feed the draft. Clones avoid
+buffer reuse. Captures reset at each proposal and are disabled on dummy/profile,
+non-two-token or non-single-request proposals. After proposal completion the
+worker stacks the two snapshots in draft-step order, copies once to CPU float32,
+and publishes only if the existing proposal tracker supplies a valid envelope.
+Prefill-produced proposals retain Milestone 1's unsupported-identity fallback.
+
+`residency.observation.RidgeObserver` owns no scheduler/cache. It loads the
+NumPy-only `RidgeArtifact` once per worker, default path
+`experiments/residency_ridge_alpha10000_v1/draft_ridge.npz` (optional path override
+`VLLM_RESIDENCY_RIDGE_ARTIFACT`). The required SHA-256 is fixed to
+`3460810461d1735699587dd99794a2c5b16abbae7550c4beaf3a04bce955d2c4`;
+the existing schema, shapes, parameter dtypes and finite values are validated
+before predictions. Invalid artifacts fail explicitly, without retraining.
+
+Features preserve `(2,2048)`, float16 rounding, float32 C-order flattening,
+standardization and `layer*128+expert` output indexing. An exact new CPU test
+exposed a precision mismatch in the previous artifact interface: scikit-learn
+1.9 casts scaler mean/scale to input float32 before its in-place operations;
+the old interface used the float64 parameters directly (fixture differences up
+to 5.96e-8). `RidgeArtifact.preprocess` now reproduces those casts exactly.
+Coefficients, scaler values, the artifact bytes and data splits are unchanged.
+The earlier exported-validation metrics describe the earlier tolerance check;
+this correction restores exact scaler preprocessing rather than a new method.
+`predict` uses the same separated preprocessing/projection methods as observation.
+
+The mailbox holds one `(48,128)` float32 matrix with a copied proposal envelope.
+The tracker retains it only when the scheduler echoes the exact pending identity,
+and consumes it once only after actual verification tokens and positions match.
+The consumed matrix is discarded, never admitted to a residency plan. Superseded,
+missing/mismatched, truncated/unsupported, canceled/reused or failed executions
+clear pending state; errors also release feature snapshots. The final unused
+proposal is discarded when the worker handles request completion. Diagnostics
+record supported captures, predictions, matches, rejection reasons, bounded
+identity/shape samples and stage wall times; they do not save feature datasets.
+
+Approved observation smoke command (use a fresh output directory on rerun):
+
+```bash
+OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 VECLIB_MAXIMUM_THREADS=4 \
+  .venv-residency/bin/python -m residency.eagle_smoke --observe \
+  --output-dir experiments/ridge_observation_smoke_v1 \
+  > experiments/ridge_observation_smoke_v1.log 2>&1
+```
+
+This retains the Milestone 2 prompt, seed, 12-token limit and runtime settings.
+Expected memory is 80–95 GiB host plus about 100 MiB Ridge, 25–30 GiB GPU peak
+including KV/workspaces, and the unchanged 72 MiB expert pool. Expected runtime
+is 8–12 minutes, dominated by local checkpoint loading. GPU reruns need approval.
+Feature-copy wall time includes stack/conversion, transfer and any queued draft
+GPU readiness wait; it is not a PCIe-only timing. Preprocessing includes feature
+checks/casts/standardization; projection includes bias and finite-score checking.
+One-time artifact hash/load validation is excluded. These few per-proposal samples
+are correctness diagnostics, not a latency comparison or performance claim.
+
+### Milestone 3 completed validation
+
+vLLM commit: `c166632`; exported patch:
+`patches/cpu_expert_loading/0006-ridge-observation.patch` (apply after 0001–0005).
+CPU tests cover ordered/non-half-exact features, dtype/shape/rounding/scaler
+identity, projection equivalence, SHA/schema rejection, one-shot matching and
+stale/mismatched/canceled/error cleanup. The complete suite passed **91 tests**;
+log: `experiments/milestone3_cpu_tests.log`.
+
+The approved GPU smoke exited successfully. Both main and engine processes were
+absent afterward and GPU memory was released. Persistent evidence:
+`experiments/ridge_observation_smoke_v1/{results,generation}.json` and
+`experiments/ridge_observation_smoke_v1.log`.
+
+| Observation diagnostic | Recorded value |
+|---|---:|
+| Supported captured proposals | 6 |
+| Predictions | 6 |
+| Matching verification consumptions | 5 |
+| Rejected unused/stale prediction | 1 |
+| Pending score after cleanup | false |
+| Artifact loads per worker | 1 |
+| Feature shape / dtype | `(2,2048)` / float32 before float16 contract rounding |
+| Score shape / dtype | `(48,128)` / float32 |
+| Report errors | none |
+
+The prefill-origin proposal retained the existing unsupported fallback. Five
+supported identities were consumed exactly once after actual token/position
+matching. The sixth predicted proposal was generated at termination and discarded
+on the following completion step (`stale_or_unsupported` rejection reason).
+No score reached the scheduler. Diagnostic samples retain original worker,
+request-generation, sequence, token and position metadata, with measured shapes.
+
+Measured stage wall times over six proposals (four BLAS threads):
+
+| Stage | Median ms | Total ms | Range ms |
+|---|---:|---:|---:|
+| Feature stack/conversion/copy/readiness | 0.072047 | 2.304316 | 0.069712–1.946499 |
+| Contract preprocessing | 0.067472 | 0.470531 | 0.065622–0.134733 |
+| Ridge projection/bias/finite check | 2.551986 | 15.551821 | 2.540091–2.798876 |
+
+The first copy was slower than subsequent copies. These measurements exclude
+artifact loading and do not separately measure each draft-step clone's enqueue
+or GPU cost. Their sum is not a measurement of total incremental end-to-end
+latency. Six observations from one request are insufficient for performance claims.
+
+Generated text and token IDs exactly matched the saved Milestone 2 smoke:
+` Paris. The capital of the United Kingdom is London. The` (12 tokens).
+All 48 target layers executed with 96 full expert parameters on CPU and zero
+full expert GPU parameter bytes outside the 75,497,472-byte pool. Cache hits /
+misses / evictions were again **2,254 / 6,962 / 6,954**; all counters and output
+IDs were checked directly against the baseline JSON. This is a saved-smoke
+consistency check, not full-model numerical equivalence or latency comparison.
+Speculation remained 7 proposals / 14 proposed tokens, 6 verification passes /
+12 verified draft tokens and 5 accepted draft tokens.
+
+Evidence SHA-256:
+
+- `results.json`: `7784cd70d7bce68f771b017b0ed20e01c7921ace514d804444a042f9f1a77f3b`
+- `generation.json`: `af398c88ef9b0964babd69a36db668137d0c84bcac99306fd3c06c14ed929c8a`
+
+Remaining limits: observation is synchronous and supports only the constrained
+Milestone 2 configuration. Missing or unsupported identities use demand-only
+execution; no fallback weights or labels are fabricated. The invalid artifact
+case fails explicitly before use. Neither Ridge-guided admission nor changed
+pass ownership is implemented. Full-model numerical equivalence, broader request
+coverage and performance benefits remain unestablished. Milestone 4 requires
+separate approval; no work on it was started here.

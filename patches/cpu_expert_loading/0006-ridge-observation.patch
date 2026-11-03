@@ -1,0 +1,192 @@
+From c1666328827bf3d04bfa763e3fc3c691a3981478 Mon Sep 17 00:00:00 2001
+From: Styves Barros Miranda <styves.barros@gmail.com>
+Date: Tue, 3 Nov 2026 04:16:06 +0000
+Subject: [PATCH] Capture EAGLE draft features and consume identity-matched
+ Ridge observations
+
+---
+ CPU_BACKED_RESIDENCY.md                       | 15 +++++++++++
+ vllm/envs.py                                  |  2 ++
+ vllm/v1/worker/gpu/model_runner.py            | 26 +++++++++++++++++++
+ vllm/v1/worker/gpu/proposal_identity.py       | 15 +++++++++++
+ .../target_dependent_ar/speculator.py         |  9 +++++++
+ 5 files changed, 67 insertions(+)
+
+diff --git a/CPU_BACKED_RESIDENCY.md b/CPU_BACKED_RESIDENCY.md
+index b0f0d43..37159ec 100644
+--- a/CPU_BACKED_RESIDENCY.md
++++ b/CPU_BACKED_RESIDENCY.md
+@@ -47,3 +47,18 @@ layers ran, 96 full expert parameters remained CPU-backed, and the shared cache
+ used 75,497,472 bytes. Cache hits/misses/evictions: 2254/6962/6954 (includes startup).
+ The draft had no CPU-backed method or cache. Report errors were empty. Both
+ processes exited; GPU memory was released. See companion RESIDENCY.md for limits.
++
++Milestone 3 adds opt-in `VLLM_RESIDENCY_OBSERVE=1` feature capture and NumPy Ridge
++observation via the companion project's `RidgeObserver`. It requires the existing
++identity tracer and supported two-token eager EAGLE baseline. Draft model sample
++hidden states are cloned at steps 0 and 1, then copied together and associated
++with the existing envelope. Matching verification consumes/discards scores;
++no scores enter the cache/scheduler. Default mode remains disabled.
++
++Approved observation smoke passed: 6 supported captures/predictions, 5 matching
++verifications, 1 unused prediction discarded, one validated artifact load and no
++pending result or report errors. Output and cache counters matched the saved
++Milestone 2 smoke. Median copy/preprocessing/projection wall times over 6 samples:
++0.072/0.067/2.552 ms. Full details, timing limits, CPU coverage and the exact
++scikit-learn preprocessing compatibility correction are in companion RESIDENCY.md.
++No guided admissions, residency changes or pass-ownership changes were added.
+diff --git a/vllm/envs.py b/vllm/envs.py
+index fea89bb..f9b922a 100755
+--- a/vllm/envs.py
++++ b/vllm/envs.py
+@@ -615,6 +615,8 @@ def _resolve_rust_cli_path() -> str | None:
+ 
+ 
+ environment_variables: dict[str, Callable[[], Any]] = {
++    "VLLM_RESIDENCY_OBSERVE": lambda: os.getenv("VLLM_RESIDENCY_OBSERVE", "0"),
++    "VLLM_RESIDENCY_RIDGE_ARTIFACT": lambda: os.getenv("VLLM_RESIDENCY_RIDGE_ARTIFACT", "experiments/residency_ridge_alpha10000_v1/draft_ridge.npz"),
+     "VLLM_RESIDENCY_PROPOSAL_IDENTITY": lambda: os.getenv("VLLM_RESIDENCY_PROPOSAL_IDENTITY", "0"),
+     "VLLM_CPU_EXPERT_CACHE_BYTES": lambda: int(os.getenv("VLLM_CPU_EXPERT_CACHE_BYTES", "75497472")),
+     "VLLM_CPU_BACKED_EXPERTS": lambda: os.getenv("VLLM_CPU_BACKED_EXPERTS", "0"),
+diff --git a/vllm/v1/worker/gpu/model_runner.py b/vllm/v1/worker/gpu/model_runner.py
+index 31e74f2..cc0210a 100644
+--- a/vllm/v1/worker/gpu/model_runner.py
++++ b/vllm/v1/worker/gpu/model_runner.py
+@@ -1135,11 +1135,25 @@ class GPUModelRunner(LoRAModelRunnerMixin):
+ 
+     def _proposal_tracker(self):
+         import os
++        observe = os.getenv('VLLM_RESIDENCY_OBSERVE', '0')
++        if observe not in ('0', '1'):
++            raise ValueError('VLLM_RESIDENCY_OBSERVE must be 0 or 1')
++        if observe == '1' and os.getenv('VLLM_RESIDENCY_PROPOSAL_IDENTITY', '0') != '1':
++            raise ValueError('Observation requires proposal identity validation')
+         if os.getenv('VLLM_RESIDENCY_PROPOSAL_IDENTITY', '0') != '1':
+             return None
+         if not hasattr(self, '_residency_proposals'):
+             from .proposal_identity import ProposalTracker
+             self._residency_proposals = ProposalTracker()
++        if observe == '1' and not hasattr(self._residency_proposals, 'observer'):
++            from vllm.model_executor.layers.fused_moe.cpu_backed import enabled, validate_config
++            if not enabled() or self.speculative_config is None:
++                raise ValueError('Observation requires CPU-backed EAGLE-3')
++            validate_config(self.vllm_config, None, 'model.layers.0.mlp.experts')
++            from residency.observation import RidgeObserver
++            self._residency_proposals.observer = RidgeObserver.from_artifact(os.getenv(
++                'VLLM_RESIDENCY_RIDGE_ARTIFACT',
++                'experiments/residency_ridge_alpha10000_v1/draft_ridge.npz'))
+         return self._residency_proposals
+ 
+     def _remove_request(self, req_id: str) -> bool:
+@@ -2327,6 +2341,18 @@ class GPUModelRunner(LoRAModelRunnerMixin):
+                             or self.adaptive_verification is not None)
+                         if identity is not None:
+                             envelopes[rid] = identity
++                            if hasattr(tracker, 'observer'):
++                                from time import perf_counter_ns
++                                start_copy = perf_counter_ns()
++                                steps = getattr(self.speculator, '_residency_features', None)
++                                if steps is not None and len(steps) == 2:
++                                    features = torch.stack(steps, dim=0)[:, row].float().cpu().numpy()
++                                    copy_ns = perf_counter_ns()-start_copy
++                                    tracker.observer.publish(identity, features, copy_ns)
++                                else:
++                                    tracker.observer.discard('missing_capture')
++                if self.speculator is not None:
++                    self.speculator._residency_features = None
+                 self.draft_tokens_handler.proposal_identities = envelopes
+             if self.pp_handler is not None:
+                 self.pp_handler.broadcast_drafts(
+diff --git a/vllm/v1/worker/gpu/proposal_identity.py b/vllm/v1/worker/gpu/proposal_identity.py
+index 3215694..7b96276 100644
+--- a/vllm/v1/worker/gpu/proposal_identity.py
++++ b/vllm/v1/worker/gpu/proposal_identity.py
+@@ -15,6 +15,8 @@ class ProposalTracker:
+         self.events = []
+ 
+     def remove(self, request_id):
++        if hasattr(self, 'observer'):
++            self.observer.discard('request_removed', request_id)
+         for mapping in (self.requests, self.pending, self.staged, self.matched):
+             mapping.pop(request_id, None)
+ 
+@@ -41,11 +43,15 @@ class ProposalTracker:
+         self.staged, self.matched = {}, {}
+         pending, self.pending = self.pending, {}
+         if unsupported:
++            if hasattr(self, 'observer'):
++                self.observer.discard('unsupported_step')
+             return
+         for request_id, envelope in echoed.items():
+             if (envelope == pending.get(request_id) and envelope is not None
+                     and self.requests.get(request_id) == envelope['generation']):
+                 self.staged[request_id] = deepcopy(envelope)
++        if hasattr(self, 'observer'):
++            self.observer.retain(list(self.staged.values()))
+ 
+     def verify(self, request_id, tokens, positions, *, unsupported=False):
+         envelope = self.staged.pop(request_id, None)
+@@ -58,7 +64,11 @@ class ProposalTracker:
+         if (unsupported or envelope is None
+                 or positions != [envelope['target_start'], *envelope['positions']]
+                 or len(tokens) != 3 or tokens[1:] != envelope['tokens']):
++            if hasattr(self, 'observer'):
++                self.observer.discard('verification_mismatch', request_id)
+             return None
++        if hasattr(self, 'observer'):
++            self.observer.consume(envelope)  # Scores intentionally never reach a scheduler.
+         self.matched[request_id] = envelope
+         return deepcopy(envelope)
+ 
+@@ -72,9 +82,14 @@ def clear_identity_on_error(function):
+         except Exception:
+             tracker = getattr(self, '_residency_proposals', None)
+             if tracker is not None:
++                if hasattr(tracker, 'observer'):
++                    tracker.observer.discard('execution_error')
+                 tracker.pending.clear()
+                 tracker.staged.clear()
+                 tracker.matched.clear()
++            speculator = getattr(self, 'speculator', None)
++            if speculator is not None and hasattr(speculator, '_residency_features'):
++                speculator._residency_features = None
+             handler = getattr(self, 'draft_tokens_handler', None)
+             if handler is not None and hasattr(handler, 'proposal_identities'):
+                 handler.proposal_identities = {}
+diff --git a/vllm/v1/worker/gpu/spec_decode/target_dependent_ar/speculator.py b/vllm/v1/worker/gpu/spec_decode/target_dependent_ar/speculator.py
+index fdbedd7..a244e3f 100644
+--- a/vllm/v1/worker/gpu/spec_decode/target_dependent_ar/speculator.py
++++ b/vllm/v1/worker/gpu/spec_decode/target_dependent_ar/speculator.py
+@@ -190,6 +190,11 @@ class TargetDependentARSpeculator(DraftModelSpeculator):
+         is_profile: bool = False,
+         num_speculative_tokens: int | None = None,
+     ) -> torch.Tensor:
++        import os
++        self._residency_features = [] if (
++            os.getenv('VLLM_RESIDENCY_OBSERVE', '0') == '1'
++            and self.method == 'eagle3' and not dummy_run and not is_profile
++            and num_speculative_tokens == 2 and input_batch.num_reqs == 1) else None
+         num_reqs = input_batch.num_reqs
+         if num_speculative_tokens is None:
+             num_speculative_tokens = self.num_speculative_steps
+@@ -461,6 +466,8 @@ class TargetDependentARSpeculator(DraftModelSpeculator):
+             )
+ 
+         sample_hidden_states = last_hidden_states[last_token_indices]
++        if getattr(self, '_residency_features', None) is not None:
++            self._residency_features.append(sample_hidden_states.detach().clone())
+         self.draft_tokens[:num_reqs, 0] = self.sample_draft(
+             sample_hidden_states,
+             sample_src_positions,
+@@ -644,6 +651,8 @@ class TargetDependentARSpeculator(DraftModelSpeculator):
+         # Sample the draft tokens.
+         sample_hidden_states = last_hidden_states[:num_reqs]
+         sample_src_positions = self.sample_src_positions[:num_reqs]
++        if getattr(self, '_residency_features', None) is not None:
++            self._residency_features.append(sample_hidden_states.detach().clone())
+         draft_tokens = self.sample_draft(
+             sample_hidden_states,
+             sample_src_positions,
+-- 
+2.53.0
+

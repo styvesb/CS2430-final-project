@@ -152,3 +152,11 @@ standard acceptance and the unchanged 72 MiB demand-only target cache. All five
 supported echoed identities matched real verification inputs. See RESIDENCY.md
 for exact evidence and prefill fallback limits. Milestone 3 remains a proposal:
 no draft-feature capture for Ridge or Ridge inference has been integrated.
+
+Milestone 3 status: completed in explicit observation-only mode, with CPU tests
+and an approved EAGLE GPU smoke. Six supported captures produced six predictions;
+five were consumed at matching verifications, and one final unused score was
+cleaned up. The original artifact SHA/schema and exact scaler preprocessing are
+validated; observer scores never reach residency decisions. See RESIDENCY.md
+for timings, evidence and precision-correction details. Milestone 4 remains a
+proposal requiring approval; scheduler/pass ownership has not been changed.

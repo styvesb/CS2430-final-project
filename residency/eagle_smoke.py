@@ -22,14 +22,19 @@ class EagleDiagnostics:
         assert result['speculation']['verified_tokens'] > 0
         result['alignment_matched'] = sum(e['matched'] for e in result['alignment'])
         assert runner.get_model()._residency_execution.scheduler.predicted_per_layer == 0
+        tracker=runner._residency_proposals
+        if hasattr(tracker,'observer'):
+            result['observation']=tracker.observer.diagnostics()
         return result
 
 
-def run(checkpoint,draft,output):
+def run(checkpoint,draft,output,observe=False):
     output.mkdir(parents=True,exist_ok=False)
     os.environ['VLLM_CPU_BACKED_EXPERTS']='1'
     os.environ['VLLM_CPU_EXPERT_CACHE_BYTES']='75497472'
     os.environ['VLLM_RESIDENCY_PROPOSAL_IDENTITY']='1'
+    if observe:
+        os.environ['VLLM_RESIDENCY_OBSERVE']='1'
     from vllm import LLM,SamplingParams
     config=dict(method='eagle3',model=str(draft),num_speculative_tokens=2,
                 enable_adaptive_verification=False)
@@ -44,6 +49,13 @@ def run(checkpoint,draft,output):
     assert generation['text'].strip() and generation['token_ids']
     diagnostics=llm.llm_engine.collective_rpc('get_eagle_residency_diagnostics')
     errors=[] if all(d['alignment_matched'] > 0 for d in diagnostics) else ['No verified proposal identity matched']
+    if observe:
+        for d in diagnostics:
+            observation=d.get('observation',{})
+            stats=observation.get('stats',{})
+            if not (stats.get('predictions',0)>0 and stats.get('matching_verifications',0)==d['alignment_matched']
+                    and observation.get('artifact_load_count')==1 and not observation.get('pending',True)):
+                errors.append('Observation capture/prediction/lifecycle checks failed')
     (output/'results.json').write_text(json.dumps(dict(generation=generation,
         speculative_config=config,diagnostics=diagnostics,errors=errors),indent=2)+'\n')
     assert not errors, errors
@@ -55,4 +67,5 @@ if __name__=='__main__':
     p.add_argument('--checkpoint',type=Path,default=Path('models/qwen3-target'))
     p.add_argument('--draft',type=Path,default=Path('models/eagle3-draft'))
     p.add_argument('--output-dir',type=Path,required=True)
-    a=p.parse_args();run(a.checkpoint,a.draft,a.output_dir)
+    p.add_argument('--observe',action='store_true')
+    a=p.parse_args();run(a.checkpoint,a.draft,a.output_dir,a.observe)
