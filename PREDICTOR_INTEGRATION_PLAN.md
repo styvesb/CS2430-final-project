@@ -145,3 +145,10 @@ relaxing the speculative-runtime guard or launching GPU work.
 Milestone 1 status: CPU-tested identity transport/lifecycle is implemented behind
 `VLLM_RESIDENCY_PROPOSAL_IDENTITY=1` (default off); see RESIDENCY.md. Later milestones
 remain proposals. No predictor or speculative runtime enablement was added.
+
+Milestone 2 status: completed with CPU tests and an approved real EAGLE-3 GPU
+smoke. The supported baseline uses synchronous scheduling, two draft tokens,
+standard acceptance and the unchanged 72 MiB demand-only target cache. All five
+supported echoed identities matched real verification inputs. See RESIDENCY.md
+for exact evidence and prefill fallback limits. Milestone 3 remains a proposal:
+no draft-feature capture for Ridge or Ridge inference has been integrated.

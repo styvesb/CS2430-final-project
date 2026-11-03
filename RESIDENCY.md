@@ -662,3 +662,116 @@ runtime compatibility remain Milestone 2 work requiring approval.
 Milestone 1 vLLM commit: `7a2dda7`; exported patch:
 `patches/cpu_expert_loading/0004-proposal-identity.patch`. Apply after patches
 0001–0003. Final complete CPU suite: **84 tests passed**. No GPU tests were run.
+
+## Milestone 2 configuration: EAGLE-3 demand-only baseline
+
+The speculative guard is narrowed to the existing dense one-layer BF16
+`LlamaForCausalLMEagle3` draft, `method='eagle3'`, exactly two speculative tokens,
+standard rejection sampling, no adaptive verification and no batch-dependent
+draft-token schedule. Target restrictions remain one GPU/request, BF16, eager,
+no compilation/graphs, quantization or parallelism. Target expert residency is
+still demand-only (`predicted_per_layer=0`) with the 75,497,472-byte global pool;
+layer-0/last-layer pass ownership and router/acceptance logic are unchanged.
+
+Inspection confirmed `init_speculator` selects `EagleSpeculator`, which subclasses
+`TargetDependentARSpeculator`. `load_eagle_model` loads the draft through the
+normal model loader; its `LlamaMLP` is dense and never constructs `RoutedExperts`.
+The normal post-load hook finds no CPU-backed methods in that draft and creates
+no cache for it. The target's Qwen routed experts continue using the single
+shared CPU-backed execution context. EAGLEConfig wraps the original Llama config;
+the support guard checks its inner dense config and resolved architecture.
+
+This first baseline explicitly sets `async_scheduling=False`. Inspection showed
+ordinary async requests do not send DraftTokenIds back through the scheduler,
+so the Milestone 1 scheduler-echo identity path cannot establish an association
+there. Synchronous scheduling uses that existing round trip without changing
+acceptance. Async scheduling is rejected for this supported speculative path;
+future comparisons must retain this setting on both baseline and guided runs.
+An initial async startup attempt was stopped before validation; no results are
+claimed from it. The interrupted synchronous attempt left no process or saved
+report, so it was resumed under the existing GPU approval using persistent logs.
+
+Approved command (existing checkpoints; no downloads):
+
+```bash
+.venv-residency/bin/python -m residency.eagle_smoke \\
+  --output-dir experiments/eagle_demand_smoke_v3 \\
+  > experiments/eagle_demand_smoke_v3.log 2>&1
+```
+
+Use a new output directory for reproduction. The smoke uses prompt
+`The capital of France is`, greedy sampling, at most 12 output tokens, seed 2430,
+max model length/batched tokens 64, Triton MoE, GPU utilization setting 0.5 and
+`models/eagle3-draft`. The expected host memory is approximately 80–95 GiB and
+GPU peak approximately 25–30 GiB including KV/workspace/draft allocations; the
+expert pool itself remains 72 MiB. Estimated runtime is 8–12 minutes, mostly
+checkpoint I/O. GPU reruns require approval.
+
+Identity tracing is opt-in through `VLLM_RESIDENCY_PROPOSAL_IDENTITY=1`, enabled
+by this smoke. The bounded trace records actual prepared tokens/positions and
+whether they match the echoed proposal envelope. Basic proposal/verification
+counters are collected only under this flag. Accepted draft tokens are the
+scheduled draft count minus the rejection count, excluding the bonus token;
+proposed tokens count actual nonnegative draft IDs. Proposals may be generated
+but never verified at request termination. Cache counters include startup work.
+These diagnostics add synchronous CPU copies and are correctness evidence only.
+Ridge inference and prediction-guided prefetching remain disabled.
+
+### Milestone 2 validation completed
+
+vLLM implementation commit: `14baa39`, preserved as
+`patches/cpu_expert_loading/0005-eagle-demand-baseline.patch` (apply after 0001–0004).
+All **86 CPU tests passed**, including proposal lifecycle tests and new supported /
+unsupported speculative configuration checks. Persistent CPU log:
+`experiments/milestone2_cpu_tests.log`. No model downloads, retraining, package
+installation, original installed source edits, or original environment changes
+were made. The isolated checkout/environment and existing scheduler/cache remain.
+
+Successful GPU report: `experiments/eagle_demand_smoke_v3/results.json`;
+generation: same directory `generation.json`;
+persistent log: `experiments/eagle_demand_smoke_v3.log`.
+Main process and engine exited; a subsequent process/GPU check found no smoke
+process and 0 MiB GPU memory used. The named diagnostics RPC verified a real
+`EagleSpeculator`, a normally loaded dense draft with no CPU-backed methods or
+cache, one shared target context, demand-only scheduling and finished pass state.
+
+| Recorded field | Value |
+|---|---:|
+| Actual proposals / proposed draft tokens | 7 / 14 |
+| Verification passes / verified draft tokens | 6 / 12 |
+| Accepted draft tokens (excludes bonus) | 5 |
+| Supported echoed identities / exact matches | 5 / 5 |
+| Target layers executed | all 48 |
+| Full expert CPU parameters / GPU bytes outside cache | 96 / 0 |
+| Global GPU expert cache payload | 75,497,472 bytes |
+| Cache hits / misses / evictions | 2,254 / 6,962 / 6,954 |
+| Total torch GPU allocation at diagnostics | 23,555,474,432 bytes |
+| Report errors | none |
+
+Output (12 tokens): ` Paris. The capital of the United Kingdom is London. The`.
+Token IDs: `[12095,13,576,6722,315,279,3639,15072,374,7148,13,576]`.
+
+The trace includes startup/profile and prefill events with no envelope. The first
+verification also has no envelope because Milestone 1 deliberately declines a
+proposal produced from a prefill row. The remaining five verification envelopes
+match their actual token suffixes and all three target positions exactly; no
+supported envelope mismatched. For example, proposal sequence 5 starts at position
+13 and predicts token IDs `[7148,13]` at positions `[14,15]`; verification inputs
+were `[374,7148,13]` at `[13,14,15]`. Generation/request identity stayed consistent.
+The final generated proposal is unused at termination: 14 tokens proposed and
+12 verified are expected. The 5 accepted drafts plus 6 verification bonus tokens
+and the initial prefill sample account for the 12 emitted tokens in this run.
+
+Evidence SHA-256:
+
+- `results.json`: `780d74b6f2c3e747413f751ff5b54336badb3080874003a44955709b9c5b4330`
+- `generation.json`: `af398c88ef9b0964babd69a36db668137d0c84bcac99306fd3c06c14ed929c8a`
+
+Limits: this is one short correctness smoke, with identity-debug synchronization.
+Counters include startup and are not performance comparisons. Asynchronous
+scheduling, adaptive sizing and other draft configurations remain unsupported.
+Full-model numerical equivalence is not established; prior six complete-block
+comparisons were exact. No performance improvement is claimed. Milestone 3
+(feature capture and Ridge observation mode) remains unimplemented and requires
+approval. Future baseline/guided comparisons must both use this EAGLE setup,
+synchronous scheduling, equal expert budgets and equal instrumentation.

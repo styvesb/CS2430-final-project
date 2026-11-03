@@ -1,0 +1,147 @@
+From 14baa395e1573c21ed4fc34d9fab9364f4491adf Mon Sep 17 00:00:00 2001
+From: Styves Barros Miranda <styves.barros@gmail.com>
+Date: Tue, 3 Nov 2026 03:54:42 +0000
+Subject: [PATCH] Support fixed two-token EAGLE-3 with demand-only CPU-backed
+ target experts
+
+---
+ CPU_BACKED_RESIDENCY.md                       | 15 +++++++++++++
+ .../layers/fused_moe/cpu_backed.py            | 22 +++++++++++++++++--
+ vllm/v1/worker/gpu/model_runner.py            | 17 ++++++++++++++
+ vllm/v1/worker/gpu/proposal_identity.py       |  7 ++++++
+ 4 files changed, 59 insertions(+), 2 deletions(-)
+
+diff --git a/CPU_BACKED_RESIDENCY.md b/CPU_BACKED_RESIDENCY.md
+index 968652e..b0f0d43 100644
+--- a/CPU_BACKED_RESIDENCY.md
++++ b/CPU_BACKED_RESIDENCY.md
+@@ -32,3 +32,18 @@ runner. Default tracing is off. Token acceptance, cache decisions, pass ownershi
+ and the speculative-runtime exclusion are unchanged. CPU fake-batch coverage is
+ in the companion project's `tests/test_proposal_identity.py`; GPU EAGLE integration
+ is not validated. See companion RESIDENCY.md for the inspected path and limitations.
++
++Milestone 2: supported speculation is synchronous, fixed two-token BF16
++`LlamaForCausalLMEagle3` with standard rejection sampling, no adaptive/dynamic
++proposal sizing and the original target restrictions. The draft has dense MLPs
++and uses normal GPU storage; only target RoutedExperts use the shared cache.
++Optional identity tracing records bounded alignment events and basic proposal /
++verification / acceptance counts. No Ridge, cache-policy or pass-ownership changes.
++
++Approved companion smoke `experiments/eagle_demand_smoke_v3` passed on L40S:
++7 proposals, 14 proposed tokens, 6 verification passes, 12 verified draft tokens,
++5 accepted draft tokens; all 5 supported identity envelopes matched. All 48 target
++layers ran, 96 full expert parameters remained CPU-backed, and the shared cache
++used 75,497,472 bytes. Cache hits/misses/evictions: 2254/6962/6954 (includes startup).
++The draft had no CPU-backed method or cache. Report errors were empty. Both
++processes exited; GPU memory was released. See companion RESIDENCY.md for limits.
+diff --git a/vllm/model_executor/layers/fused_moe/cpu_backed.py b/vllm/model_executor/layers/fused_moe/cpu_backed.py
+index 3ec67c2..ebf2bba 100644
+--- a/vllm/model_executor/layers/fused_moe/cpu_backed.py
++++ b/vllm/model_executor/layers/fused_moe/cpu_backed.py
+@@ -17,7 +17,25 @@ def enabled():
+     return value == '1'
+ 
+ 
++def validate_speculation(spec, async_scheduling=False):
++    if spec is None:
++        return
++    draft = spec.draft_model_config
++    hf = getattr(draft.hf_config, 'model', draft.hf_config)
++    if (async_scheduling or spec.method != 'eagle3' or spec.num_speculative_tokens != 2
++            or spec.enable_adaptive_verification
++            or spec.num_speculative_tokens_per_batch_size is not None
++            or spec.rejection_sample_method != 'standard'
++            or draft.quantization is not None or draft.dtype != torch.bfloat16
++            or hf.model_type != 'llama'
++            or draft.architectures != ['LlamaForCausalLMEagle3']
++            or hf.hidden_size != 2048
++            or hf.num_hidden_layers != 1):
++        raise ValueError('CPU-backed speculation supports only synchronous fixed two-token BF16 dense Llama EAGLE-3')
++
++
+ def validate_config(config, quant_config, prefix):
++    validate_speculation(config.speculative_config, config.scheduler_config.async_scheduling)
+     model, parallel = config.model_config, config.parallel_config
+     hf = model.hf_text_config
+     match = re.search(r'(?:^|\.)layers\.(\d+)\.mlp\.experts$', prefix)
+@@ -33,7 +51,7 @@ def validate_config(config, quant_config, prefix):
+             or parallel.tensor_parallel_size != 1 or parallel.pipeline_parallel_size != 1
+             or parallel.data_parallel_size != 1 or parallel.enable_expert_parallel
+             or parallel.enable_eplb or parallel.use_sequence_parallel_moe
+-            or config.speculative_config is not None or config.lora_config is not None
++            or config.lora_config is not None
+             or int(config.compilation_config.mode) != 0
+             or config.kernel_config.moe_backend not in ('auto', 'triton')
+             or parallel.enable_dbo
+@@ -44,7 +62,7 @@ def validate_config(config, quant_config, prefix):
+             or str(config.load_config.load_format) not in ('auto', 'safetensors')):
+         raise ValueError('CPU-backed experts require canonical BF16 Qwen3-30B-A3B, '
+                          'single GPU/request, eager, safetensors, no quantization, '
+-                         'parallelism, LoRA, speculation, or parameter offloading')
++                         'parallelism, LoRA, or parameter offloading')
+     return int(match[1])
+ 
+ 
+diff --git a/vllm/v1/worker/gpu/model_runner.py b/vllm/v1/worker/gpu/model_runner.py
+index 140d419..31e74f2 100644
+--- a/vllm/v1/worker/gpu/model_runner.py
++++ b/vllm/v1/worker/gpu/model_runner.py
+@@ -2241,6 +2241,20 @@ class GPUModelRunner(LoRAModelRunnerMixin):
+                 input_batch, draft_lookahead=1
+             )
+ 
++        if (tracker := self._proposal_tracker()) is not None:
++            if not hasattr(self, '_residency_spec_stats'):
++                self._residency_spec_stats = dict(proposals=0, proposed_tokens=0,
++                    verifications=0, verified_tokens=0, accepted_tokens=0)
++            stats = self._residency_spec_stats
++            drafts = input_batch.num_draft_tokens_per_req
++            if drafts is not None:
++                rejected = num_rejected.cpu().tolist()
++                for d, r in zip(drafts, rejected):
++                    if int(d) > 0:
++                        stats['verifications'] += 1
++                        stats['verified_tokens'] += int(d)
++                        stats['accepted_tokens'] += max(0, int(d)-int(r))
++
+         # Postprocess results and update request states.
+         # NOTE: This is intentionally done after creating the AsyncOutput,
+         # ensuring that `copy_event` is recorded before calling postprocess.
+@@ -2304,6 +2318,9 @@ class GPUModelRunner(LoRAModelRunnerMixin):
+                 if self.speculator is not None:
+                     proposed = self.req_states.draft_tokens[input_batch.idx_mapping, :num_spec_tokens].cpu().tolist()
+                     starts = self.req_states.num_computed_tokens.gpu[input_batch.idx_mapping].cpu().tolist()
++                    self._residency_spec_stats['proposals'] += len(proposed)
++                    self._residency_spec_stats['proposed_tokens'] += sum(
++                        sum(t >= 0 for t in row) for row in proposed)
+                     for row, rid in enumerate(input_batch.req_ids):
+                         identity = tracker.publish(rid, int(starts[row]), proposed[row],
+                             unsupported=bool(input_batch.is_prefilling_np[row])
+diff --git a/vllm/v1/worker/gpu/proposal_identity.py b/vllm/v1/worker/gpu/proposal_identity.py
+index 012a88e..3215694 100644
+--- a/vllm/v1/worker/gpu/proposal_identity.py
++++ b/vllm/v1/worker/gpu/proposal_identity.py
+@@ -12,6 +12,7 @@ class ProposalTracker:
+         self.pending = {}
+         self.staged = {}
+         self.matched = {}
++        self.events = []
+ 
+     def remove(self, request_id):
+         for mapping in (self.requests, self.pending, self.staged, self.matched):
+@@ -48,6 +49,12 @@ class ProposalTracker:
+ 
+     def verify(self, request_id, tokens, positions, *, unsupported=False):
+         envelope = self.staged.pop(request_id, None)
++        if len(self.events) < 128:
++            self.events.append(dict(request_id=request_id, envelope=deepcopy(envelope),
++                actual_tokens=list(tokens), actual_positions=list(positions),
++                matched=not unsupported and envelope is not None
++                and positions == [envelope['target_start'], *envelope['positions']]
++                and len(tokens) == 3 and tokens[1:] == envelope['tokens']))
+         if (unsupported or envelope is None
+                 or positions != [envelope['target_start'], *envelope['positions']]
+                 or len(tokens) != 3 or tokens[1:] != envelope['tokens']):
+-- 
+2.53.0
+
