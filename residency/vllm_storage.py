@@ -34,7 +34,10 @@ class CachedExecution:
             raise ValueError('Execution requires contiguous layers starting at zero')
         if self.store.capacity < 8:
             raise ValueError('Cache must hold at least eight experts')
-        self.cache = ExpertCache(self.store)
+        from .cuda_transfer import transfer_mode
+        self.transfer_mode = transfer_mode()
+        backend = self.store.open_transfer_backend('async') if self.transfer_mode == 'async' else None
+        self.cache = ExpertCache(self.store, transfer_backend=backend)
         self.scheduler = ResidencyScheduler(self.cache, layers=len(layers), predicted_per_layer=0)
         self.executed_layers = set()
         self.guided = False
@@ -56,6 +59,7 @@ class CachedExecution:
     def configure_guidance(self, guided):
         if self.scheduler.active:
             raise RuntimeError('Cannot change mode during a pass')
+        self.cache.drain_transfers()
         self.guided = guided
         self.scheduler.predicted_per_layer = self.prefetch_budget if guided else 0
 
@@ -90,13 +94,17 @@ class CachedExecution:
                 raise
 
     def abort_forward(self, reason):
+        self.cache.drain_transfers()
         if self.scheduler.active:
             self.scheduler.abort_pass()
             self.lifecycle['resets'] += 1
             self.fallback_reasons[reason] = self.fallback_reasons.get(reason,0)+1
 
     def diagnostics(self):
-        return dict(guided=self.guided, lifecycle=dict(self.lifecycle),
+        transfer = self.cache.transfer_backend
+        return dict(transfer_mode=self.transfer_mode,
+                    async_lifecycle=transfer.lifecycle.snapshot() if transfer else None,
+                    guided=self.guided, lifecycle=dict(self.lifecycle),
                     prefetch_budget=self.prefetch_budget,
                     active_prefetch_budget=self.scheduler.predicted_per_layer,
                     cache_capacity=self.store.capacity,

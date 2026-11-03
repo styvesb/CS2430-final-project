@@ -14,6 +14,7 @@ class ComparisonWorker(EagleDiagnostics):
         runner=self.model_runner
         execution=runner.get_model()._residency_execution
         assert not execution.scheduler.active
+        execution.cache.drain_transfers(cold=not preserve_cache)
         torch.cuda.synchronize()
         os.environ['VLLM_RESIDENCY_GUIDED']='1' if mode=='guided' else '0'
         os.environ['VLLM_RESIDENCY_OBSERVE']='1' if mode=='observation' else '0'

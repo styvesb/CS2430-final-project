@@ -142,7 +142,12 @@ class ResidencyScheduler:
                 if self._value(victim) >= self._value(key):
                     self.metrics['skipped_lower_value'] += 1
                     continue
-            self._admit(key, victim, 'speculative')
+            from .transfer_lifecycle import WouldBlock
+            try:
+                self._admit(key, victim, 'speculative')
+            except WouldBlock:
+                self.metrics['skipped_no_victim'] += 1
+                continue
             self.metrics['predicted_experts_admitted'] += 1
             self.metrics['speculative_loads'] += 1
             self.metrics['speculative_bytes'] += self.cache.store.slot_bytes
@@ -185,14 +190,14 @@ class ResidencyScheduler:
             self.used.add(key)
             self.cache.tracker.demand(key)
         start = perf_counter_ns()
-        self.cache.store.synchronize()
+        self.cache.acquire_group(keys)
         self.metrics['demand_ready_wait_ns'] += perf_counter_ns()-start
         return {key[1]: self.cache.resident[key] for key in keys}
 
     def release_experts(self):
         """Call only after consuming a demand group, before reusing its slots."""
         start = perf_counter_ns()
-        self.cache.store.synchronize()
+        self.cache.release_group()
         self.metrics['release_wait_ns'] += perf_counter_ns()-start
         for key in self.used:
             if key in self.cache.resident:
@@ -219,6 +224,8 @@ class ResidencyScheduler:
 
     def abort_pass(self, *, completed=False):
         self.release_experts()
+        if not completed:
+            self.cache.drain_transfers()
         self.cache.tracker.end_pass(aborted=not completed)
         self.active = False
         self.protected.clear()

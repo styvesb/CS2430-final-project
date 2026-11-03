@@ -33,5 +33,9 @@
   "measurement_gpu_validation": "not run; Phase B requires approval",
   "capacity_patch": "patches/cpu_expert_loading/0009-slot-capacity-default.patch",
   "capacity_base_commit": "3e1f5ff7eb2706d8912b8546f77bf7ad509816c6",
-  "capacity_feature_commit": "6518797e215dd2304f7fff46e310e77b9a742a84"
+  "capacity_feature_commit": "6518797e215dd2304f7fff46e310e77b9a742a84",
+  "async_execution_patch": "patches/cpu_expert_loading/0010-live-async-cleanup.patch",
+  "async_execution_base_commit": "6518797e215dd2304f7fff46e310e77b9a742a84",
+  "async_execution_feature_commit": "8f444ccaf6c5e5181ec6e15f5bb8c58da3f7c253",
+  "async_execution_validation": "experiments/async_inference_c4d_v1/verification.json"
 }

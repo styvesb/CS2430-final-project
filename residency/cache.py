@@ -79,8 +79,11 @@ class TorchExpertStore:
 
 
 class ExpertCache:
-    def __init__(self, store):
+    def __init__(self, store, *, transfer_backend=None):
         self.store = store
+        self.transfer_backend = transfer_backend
+        self.readers = {}
+        self.attribution_generation = 0
         self.resident = {}
         self.load_origin = {}
         self.recency = {}
@@ -99,6 +102,8 @@ class ExpertCache:
         self.recency[key] = self.clock
 
     def admit(self, key, victim=None, *, kind='unclassified'):
+        if self.transfer_backend is not None:
+            return self._admit_async(key, victim, kind)
         if key not in self.store.weights:
             raise KeyError(key)
         if key in self.resident:
@@ -131,3 +136,57 @@ class ExpertCache:
         self.tracker.loaded(key, load_id, kind)
         self.touch(key)
         return slot
+
+    def _admit_async(self, key, victim, kind):
+        from .transfer_lifecycle import Attribution
+        if key in self.resident:
+            return self.resident[key]
+        backend = self.transfer_backend
+        old = None
+        if len(self.resident) == self.capacity:
+            if victim not in self.resident:
+                raise ValueError('Full cache needs the selected victim')
+            old = backend.lifecycle.resident[victim]
+            backend.make_reusable(old, speculative=kind == 'speculative')
+            backend.evict(old, reap=False)
+        attribution = Attribution('worker', self.attribution_generation, self.tracker.pass_id)
+        handle = backend.load(key, kind, attribution, retiring=old)
+        load_id = self.tracker.reserve_id()
+        if old is not None:
+            self.tracker.evict(victim, dict(load_id=load_id,key=key,origin=kind))
+            self.resident.pop(victim);self.recency.pop(victim,None);self.load_origin.pop(victim,None)
+            self.evictions += 1
+        self.resident[key] = handle.slot
+        self.load_origin[key] = kind
+        self.loads += 1
+        self.peak_occupancy = max(self.peak_occupancy,len(self.resident))
+        self.tracker.loaded(key,load_id,kind)
+        self.touch(key)
+        return handle.slot
+
+    def acquire_group(self, keys):
+        if self.transfer_backend is None:
+            self.store.synchronize()
+            return
+        for key in sorted(keys):
+            if key in self.readers:
+                continue  # Repeated ensure within one locked group shares its reader.
+            handle = self.transfer_backend.demand(key)
+            self.readers[key] = (handle,self.transfer_backend.acquire(handle))
+
+    def release_group(self):
+        if self.transfer_backend is None:
+            self.store.synchronize()
+            return
+        for handle,reader in list(self.readers.values()):
+            self.transfer_backend.release(handle,reader)
+        self.readers.clear()
+        self.transfer_backend.poll()
+
+    def drain_transfers(self, *, cold=False):
+        if self.transfer_backend is not None:
+            self.release_group()
+            self.transfer_backend.drain('cold' if cold else 'warm')
+            if cold:
+                self.resident.clear();self.recency.clear();self.load_origin.clear()
+            self.attribution_generation += 1

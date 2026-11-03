@@ -232,7 +232,7 @@ class TransferLifecycle:
         self._validate_event(event)
         slot.readers[reader] = event
 
-    def evict(self, handle):
+    def evict(self, handle, *, reap=True):
         slot = self._slot(handle)
         if slot.state not in (State.LOADING, State.READY):
             raise LifecycleError('Eviction requires logical residency')
@@ -241,7 +241,8 @@ class TransferLifecycle:
         self._resident.pop(handle.key)
         slot.state = State.RETIRING
         self.counts['evicted'] += 1
-        self.poll()
+        if reap:
+            self.poll()
 
     def poll(self):
         for slot in self._slots:

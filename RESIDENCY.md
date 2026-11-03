@@ -1210,3 +1210,25 @@ state machine, reproduction command, test-only conservative metadata deferral,
 synchronization boundaries and limitations. This proves isolated copy/lifetime
 correctness only. Live execution integration (C4D), full-model numerical
 equivalence and performance improvements are not established by these tests.
+
+### C4D — live async cache execution validated on a short smoke
+
+`VLLM_RESIDENCY_TRANSFER_MODE=async` now binds C4C's backend to the shared target
+cache. Default sync remains unchanged. LOADING mappings reserve capacity;
+mandatory groups wait on their own ready events and record readers after the
+original fused MoE kernel/output clone. Chosen busy slots retain their victim
+identity; third-generation speculative admissions may skip, while mandatory work
+waits only for that slot's predecessor. No predictor/routing/grouping policy change.
+Runner exception/removal and shutdown drain async state, including demand mode.
+
+187 CPU tests passed. The approved four-request, one-load GPU correctness smoke
+at 64 slots passed synchronous demand/guided references and both async modes.
+All 12 output token IDs and speculative counts matched (7 proposals, 14 proposed,
+6 verifications, 12 verified, 5 accepted). All 48 layers executed with pinned CPU
+expert ownership and a stable 576 MiB pool; pending operations drained cleanly.
+Results: `experiments/async_inference_c4d_v1/`. See
+[ASYNC_INFERENCE_INTEGRATION.md](docs/ASYNC_INFERENCE_INTEGRATION.md) for the deadlock
+review, reproduction, remaining fences, queue limitations and validation boundary.
+Async was enabled at a drained post-load boundary for the paired references;
+startup profiling with async-at-construction was not separately GPU-tested.
+No benchmarking, speedup claim, or full-model numerical-equivalence claim.

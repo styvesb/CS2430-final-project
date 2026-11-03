@@ -187,9 +187,30 @@ class TransferBackend:
             event.record(self.compute_stream)
         self.lifecycle.release(handle, reader, event)
 
-    def evict(self, handle):
+    def evict(self, handle, *, reap=True):
         self._check()
-        self.lifecycle.evict(handle)
+        self.lifecycle.evict(handle, reap=reap)
+
+    def make_reusable(self, handle, *, speculative=False):
+        """Keep the selected victim; only bound-related predecessor work may wait."""
+        self._check()
+        self.lifecycle.poll()
+        slot = self.lifecycle._slot(handle)
+        if slot.predecessor is None:
+            return
+        if speculative:
+            raise WouldBlock('Selected slot still retains its previous generation')
+        previous = slot.predecessor
+        events = list(previous.readers.values())
+        if previous.submitted and not previous.settled:
+            events.append(previous.event)
+        for completion in events:
+            if completion is None or not completion.recorded:
+                raise LifecycleError('Mandatory progress requires established completions')
+            self._cuda(completion.event.synchronize, 'mandatory.predecessor_backpressure')
+        self.lifecycle.poll()
+        if self.lifecycle._slot(handle).predecessor is not None:
+            raise LifecycleError('Predecessor failed to retire')
 
     def drain(self, operation='close'):
         """Conservative boundary drain; no normal load/acquire/release host waits."""
