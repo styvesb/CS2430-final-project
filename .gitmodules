@@ -1,0 +1,3 @@
+[submodule "runtime/vllm"]
+	path = runtime/vllm
+	url = git@github.com:styvesb/vllm.git
