@@ -141,3 +141,7 @@ No implementation in this proposal has been performed. Recommended next action
 is milestone 1 alone: CPU-tested proposal identity transport and reset semantics,
 with no Ridge invocation or changed scheduling. Review that contract before
 relaxing the speculative-runtime guard or launching GPU work.
+
+Milestone 1 status: CPU-tested identity transport/lifecycle is implemented behind
+`VLLM_RESIDENCY_PROPOSAL_IDENTITY=1` (default off); see RESIDENCY.md. Later milestones
+remain proposals. No predictor or speculative runtime enablement was added.

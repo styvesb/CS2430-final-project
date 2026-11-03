@@ -1,0 +1,324 @@
+From 7a2dda7a58698fa615f13cf90b7a84bc890513f7 Mon Sep 17 00:00:00 2001
+From: Styves Barros Miranda <styves.barros@gmail.com>
+Date: Tue, 3 Nov 2026 03:18:12 +0000
+Subject: [PATCH] Transport opt-in proposal identities through scheduler and
+ validate V2 input lifecycle
+
+---
+ CPU_BACKED_RESIDENCY.md                 |  9 +++
+ vllm/envs.py                            |  1 +
+ vllm/v1/core/sched/output.py            |  2 +
+ vllm/v1/core/sched/scheduler.py         | 11 ++++
+ vllm/v1/outputs.py                      |  1 +
+ vllm/v1/request.py                      |  1 +
+ vllm/v1/worker/gpu/model_runner.py      | 44 +++++++++++++++
+ vllm/v1/worker/gpu/proposal_identity.py | 75 +++++++++++++++++++++++++
+ vllm/v1/worker/gpu/spec_decode/utils.py |  3 +-
+ 9 files changed, 146 insertions(+), 1 deletion(-)
+ create mode 100644 vllm/v1/worker/gpu/proposal_identity.py
+
+diff --git a/CPU_BACKED_RESIDENCY.md b/CPU_BACKED_RESIDENCY.md
+index 4cf6261..968652e 100644
+--- a/CPU_BACKED_RESIDENCY.md
++++ b/CPU_BACKED_RESIDENCY.md
+@@ -23,3 +23,12 @@ eager, demand-only. Speculation is still rejected. See the companion
+ Use the isolated `.venv-residency` interpreter and existing project cache;
+ original installed vLLM and `.venv` are preserved. This documentation commit
+ changes no runtime behavior.
++
++Milestone 1 adds optional proposal identity metadata under
++`VLLM_RESIDENCY_PROPOSAL_IDENTITY=1`. It transports an immutable-by-convention
++primitive envelope through DraftTokenIds, scheduler Request state and
++SchedulerOutput, then checks the actual prepared tokens/positions in the V2
++runner. Default tracing is off. Token acceptance, cache decisions, pass ownership,
++and the speculative-runtime exclusion are unchanged. CPU fake-batch coverage is
++in the companion project's `tests/test_proposal_identity.py`; GPU EAGLE integration
++is not validated. See companion RESIDENCY.md for the inspected path and limitations.
+diff --git a/vllm/envs.py b/vllm/envs.py
+index 2bc5314..fea89bb 100755
+--- a/vllm/envs.py
++++ b/vllm/envs.py
+@@ -615,6 +615,7 @@ def _resolve_rust_cli_path() -> str | None:
+ 
+ 
+ environment_variables: dict[str, Callable[[], Any]] = {
++    "VLLM_RESIDENCY_PROPOSAL_IDENTITY": lambda: os.getenv("VLLM_RESIDENCY_PROPOSAL_IDENTITY", "0"),
+     "VLLM_CPU_EXPERT_CACHE_BYTES": lambda: int(os.getenv("VLLM_CPU_EXPERT_CACHE_BYTES", "75497472")),
+     "VLLM_CPU_BACKED_EXPERTS": lambda: os.getenv("VLLM_CPU_BACKED_EXPERTS", "0"),
+     # ================== Installation Time Env Vars ==================
+diff --git a/vllm/v1/core/sched/output.py b/vllm/v1/core/sched/output.py
+index 9ad0d4e..261679a 100644
+--- a/vllm/v1/core/sched/output.py
++++ b/vllm/v1/core/sched/output.py
+@@ -308,6 +308,8 @@ class SchedulerOutput:
+     # Number of spec tokens to schedule for the next step.
+     num_spec_tokens_to_schedule: int = 0
+ 
++    proposal_identities: dict[str, dict] = field(default_factory=dict)
++
+     # Deprecated: cascade attention has been removed, so this is always empty.
+     # Kept for out-of-tree schedulers and workers.
+     num_common_prefix_blocks: list[int] = field(default_factory=list)
+diff --git a/vllm/v1/core/sched/scheduler.py b/vllm/v1/core/sched/scheduler.py
+index cec96d2..9e4bbb0 100644
+--- a/vllm/v1/core/sched/scheduler.py
++++ b/vllm/v1/core/sched/scheduler.py
+@@ -1504,6 +1504,10 @@ class Scheduler(SchedulerInterface):
+             num_scheduled_tokens=num_scheduled_tokens,
+             total_num_scheduled_tokens=total_num_scheduled_tokens,
+             scheduled_spec_decode_tokens=scheduled_spec_decode_tokens,
++            proposal_identities={rid: request.residency_proposal_identity
++                for rid in scheduled_spec_decode_tokens
++                if (request := self.requests.get(rid)) is not None
++                and getattr(request, 'residency_proposal_identity', None) is not None},
+             scheduled_encoder_inputs=scheduled_encoder_inputs,
+             scheduled_encoder_input_stats=scheduled_encoder_input_stats,
+             preempted_req_ids=self.reset_preempted_req_ids,
+@@ -2563,6 +2567,8 @@ class Scheduler(SchedulerInterface):
+                     request.spec_token_ids = []
+                 continue
+ 
++            request.residency_proposal_identity = draft_token_ids.proposal_identities.get(req_id)
++
+             # Add newly generated spec token ids to the request.
+             request.spec_token_ids = self.structured_output_manager.validate_tokens(
+                 request, spec_token_ids
+@@ -2583,6 +2589,11 @@ class Scheduler(SchedulerInterface):
+                 # The request may have been finished. Skip.
+                 continue
+ 
++            scheduler_output.proposal_identities.pop(req_id, None)
++            identity = draft_token_ids.proposal_identities.get(req_id)
++            if identity is not None:
++                scheduler_output.proposal_identities[req_id] = identity
++
+             placeholder_spec_tokens = sched_spec_tokens.get(req_id)
+             if not placeholder_spec_tokens:
+                 continue
+diff --git a/vllm/v1/outputs.py b/vllm/v1/outputs.py
+index 22169b1..7311e48 100644
+--- a/vllm/v1/outputs.py
++++ b/vllm/v1/outputs.py
+@@ -369,6 +369,7 @@ class DraftTokenIds:
+     req_ids: list[str]
+     # num_reqs x num_draft_tokens
+     draft_token_ids: list[list[int]]
++    proposal_identities: dict[str, dict] = field(default_factory=dict)
+ 
+ 
+ def make_empty_encoder_model_runner_output(
+diff --git a/vllm/v1/request.py b/vllm/v1/request.py
+index 4b1b9ec..d96fdbb 100644
+--- a/vllm/v1/request.py
++++ b/vllm/v1/request.py
+@@ -181,6 +181,7 @@ class Request:
+         self.last_sched_seq = 0
+ 
+         self.spec_token_ids: list[int] = []
++        self.residency_proposal_identity: dict | None = None
+         self.num_computed_tokens = 0
+         self.cache_salt: str | None = cache_salt
+ 
+diff --git a/vllm/v1/worker/gpu/model_runner.py b/vllm/v1/worker/gpu/model_runner.py
+index 57cef58..140d419 100644
+--- a/vllm/v1/worker/gpu/model_runner.py
++++ b/vllm/v1/worker/gpu/model_runner.py
+@@ -27,6 +27,8 @@ from typing import Any, NamedTuple
+ 
+ import numpy as np
+ import torch
++
++from vllm.v1.worker.gpu.proposal_identity import clear_identity_on_error
+ import torch.nn as nn
+ 
+ import vllm.envs as envs
+@@ -1131,7 +1133,18 @@ class GPUModelRunner(LoRAModelRunnerMixin):
+         )
+         return cuda_graph_size
+ 
++    def _proposal_tracker(self):
++        import os
++        if os.getenv('VLLM_RESIDENCY_PROPOSAL_IDENTITY', '0') != '1':
++            return None
++        if not hasattr(self, '_residency_proposals'):
++            from .proposal_identity import ProposalTracker
++            self._residency_proposals = ProposalTracker()
++        return self._residency_proposals
++
+     def _remove_request(self, req_id: str) -> bool:
++        if (tracker := self._proposal_tracker()) is not None:
++            tracker.remove(req_id)
+         # Call model_state.remove_request *before* req_states.remove_request
+         # so the model_state can still look up the slot index.
+         self.model_state.remove_request(req_id)
+@@ -1188,6 +1201,8 @@ class GPUModelRunner(LoRAModelRunnerMixin):
+             # with the updated prompt_token_ids and mm_features.
+             self._remove_request(req_id)
+ 
++            if (tracker := self._proposal_tracker()) is not None:
++                tracker.start(req_id)
+             prompt_len = new_req_data.prompt_len
+             sampling_params = new_req_data.sampling_params
+             self.req_states.add_request(
+@@ -1716,6 +1731,7 @@ class GPUModelRunner(LoRAModelRunnerMixin):
+         )
+ 
+     @torch.inference_mode()
++    @clear_identity_on_error
+     def execute_model(
+         self,
+         scheduler_output: SchedulerOutput,
+@@ -1727,6 +1743,9 @@ class GPUModelRunner(LoRAModelRunnerMixin):
+         valid_dummy_state_slots: bool = False,
+         randomize_inputs: bool = False,
+     ) -> ModelRunnerOutput | IntermediateTensors | None:
++        if (tracker := self._proposal_tracker()) is not None:
++            tracker.begin_step(scheduler_output.proposal_identities,
++                               unsupported=dummy_run or is_profile)
+         if not dummy_run:
+             # Update the request states.
+             self.update_pp_decode_requests()
+@@ -2012,6 +2031,18 @@ class GPUModelRunner(LoRAModelRunnerMixin):
+                 num_active_loras=batch_desc.num_active_loras,
+             )
+ 
++            if (tracker := self._proposal_tracker()) is not None:
++                bounds = input_batch.query_start_loc.cpu().tolist()
++                tokens = input_batch.input_ids.cpu().tolist()
++                positions = input_batch.positions.cpu().tolist()
++                for row, rid in enumerate(input_batch.req_ids):
++                    start, end = bounds[row:row+2]
++                    tracker.verify(rid, tokens[start:end], positions[start:end],
++                        unsupported=dummy_run or is_profile
++                        or len(scheduler_output.scheduled_spec_decode_tokens.get(rid, ())) != 2
++                        or bool(input_batch.is_prefilling_np[row])
++                        or self.adaptive_verification is not None)
++
+             with set_forward_context(
+                 attn_metadata,
+                 self.vllm_config,
+@@ -2085,6 +2116,7 @@ class GPUModelRunner(LoRAModelRunnerMixin):
+ 
+     @torch.inference_mode()
+     @step_eplb_after()
++    @clear_identity_on_error
+     def sample_tokens(
+         self, grammar_output: GrammarOutput | None
+     ) -> AsyncOutput | ModelRunnerOutput | None:
+@@ -2267,6 +2299,18 @@ class GPUModelRunner(LoRAModelRunnerMixin):
+                 input_batch,
+                 self.req_states.draft_tokens[input_batch.idx_mapping, :num_spec_tokens],
+             )
++            if (tracker := self._proposal_tracker()) is not None:
++                envelopes = {}
++                if self.speculator is not None:
++                    proposed = self.req_states.draft_tokens[input_batch.idx_mapping, :num_spec_tokens].cpu().tolist()
++                    starts = self.req_states.num_computed_tokens.gpu[input_batch.idx_mapping].cpu().tolist()
++                    for row, rid in enumerate(input_batch.req_ids):
++                        identity = tracker.publish(rid, int(starts[row]), proposed[row],
++                            unsupported=bool(input_batch.is_prefilling_np[row])
++                            or self.adaptive_verification is not None)
++                        if identity is not None:
++                            envelopes[rid] = identity
++                self.draft_tokens_handler.proposal_identities = envelopes
+             if self.pp_handler is not None:
+                 self.pp_handler.broadcast_drafts(
+                     self.req_states.draft_tokens, input_batch
+diff --git a/vllm/v1/worker/gpu/proposal_identity.py b/vllm/v1/worker/gpu/proposal_identity.py
+new file mode 100644
+index 0000000..012a88e
+--- /dev/null
++++ b/vllm/v1/worker/gpu/proposal_identity.py
+@@ -0,0 +1,75 @@
++# SPDX-License-Identifier: Apache-2.0
++"""CPU-only, fail-closed proposal metadata; never changes tokens or scheduling."""
++from copy import deepcopy
++from uuid import uuid4
++
++
++class ProposalTracker:
++    def __init__(self):
++        self.worker = uuid4().hex
++        self.generation = self.sequence = 0
++        self.requests = {}
++        self.pending = {}
++        self.staged = {}
++        self.matched = {}
++
++    def remove(self, request_id):
++        for mapping in (self.requests, self.pending, self.staged, self.matched):
++            mapping.pop(request_id, None)
++
++    def start(self, request_id):
++        self.remove(request_id)
++        self.generation += 1
++        self.requests[request_id] = self.generation
++
++    def publish(self, request_id, start, tokens, *, unsupported=False):
++        self.pending.pop(request_id, None)
++        if (unsupported or request_id not in self.requests or start < 0
++                or len(tokens) != 2 or any(type(t) is not int or t < 0 for t in tokens)):
++            return None
++        self.sequence += 1
++        value = dict(worker=self.worker, generation=self.requests[request_id],
++                     request_id=request_id, sequence=self.sequence, target_start=start,
++                     tokens=list(tokens), positions=[start+1, start+2])
++        self.pending[request_id] = deepcopy(value)
++        return value
++
++    def begin_step(self, echoed, *, unsupported=False):
++        # Claim once BEFORE preparation can fail. Unscheduled/stale proposals are
++        # discarded too: safe demand-only fallback for unsupported pipelining.
++        self.staged, self.matched = {}, {}
++        pending, self.pending = self.pending, {}
++        if unsupported:
++            return
++        for request_id, envelope in echoed.items():
++            if (envelope == pending.get(request_id) and envelope is not None
++                    and self.requests.get(request_id) == envelope['generation']):
++                self.staged[request_id] = deepcopy(envelope)
++
++    def verify(self, request_id, tokens, positions, *, unsupported=False):
++        envelope = self.staged.pop(request_id, None)
++        if (unsupported or envelope is None
++                or positions != [envelope['target_start'], *envelope['positions']]
++                or len(tokens) != 3 or tokens[1:] != envelope['tokens']):
++            return None
++        self.matched[request_id] = envelope
++        return deepcopy(envelope)
++
++
++def clear_identity_on_error(function):
++    from functools import wraps
++    @wraps(function)
++    def wrapped(self, *args, **kwargs):
++        try:
++            return function(self, *args, **kwargs)
++        except Exception:
++            tracker = getattr(self, '_residency_proposals', None)
++            if tracker is not None:
++                tracker.pending.clear()
++                tracker.staged.clear()
++                tracker.matched.clear()
++            handler = getattr(self, 'draft_tokens_handler', None)
++            if handler is not None and hasattr(handler, 'proposal_identities'):
++                handler.proposal_identities = {}
++            raise
++    return wrapped
+diff --git a/vllm/v1/worker/gpu/spec_decode/utils.py b/vllm/v1/worker/gpu/spec_decode/utils.py
+index b005f5c..de9bdb2 100644
+--- a/vllm/v1/worker/gpu/spec_decode/utils.py
++++ b/vllm/v1/worker/gpu/spec_decode/utils.py
+@@ -86,7 +86,8 @@ class DraftTokensHandler:
+         else:
+             # This case only happens when async scheduling is disabled.
+             draft_token_ids = [[-1] * self.num_draft_tokens for _ in self.req_ids]
+-        return DraftTokenIds(self.req_ids, draft_token_ids)
++        return DraftTokenIds(self.req_ids, draft_token_ids,
++                             getattr(self, 'proposal_identities', {}))
+ 
+ 
+ def get_parallel_drafting_token_id(hf_config) -> int:
+-- 
+2.53.0
+

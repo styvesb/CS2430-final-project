@@ -597,3 +597,68 @@ The concrete next-stage design is [PREDICTOR_INTEGRATION_PLAN.md](PREDICTOR_INTE
 It is a proposal only. First recommended implementation: proposal identity
 transport/reset semantics with fake CPU batches, before enabling speculation,
 Ridge computation or prediction-guided residency. Implementation awaits approval.
+
+## Milestone 1: proposal identity metadata (CPU validated)
+
+Implemented identity transport only. Speculation is still rejected by the
+CPU-backed runtime guard; no EAGLE activation, Ridge invocation, prediction
+consumption, cache-policy change or new scheduler-pass ownership is enabled.
+Set `VLLM_RESIDENCY_PROPOSAL_IDENTITY=1` only for future explicit identity tracing;
+the default is disabled, with no identity D2H snapshots or tracker creation.
+
+Actual V2 path inspected:
+
+1. Speculator factory (`worker/gpu/spec_decode/__init__.py`) selects
+   `EagleSpeculator`, a `TargetDependentARSpeculator` subclass. After target
+   sampling, V2 `model_runner.sample_tokens` calls `postprocess_sampled` and
+   `speculator.propose`. GPU request state holds the actual draft token rows.
+2. `DraftTokensHandler.set_draft_tokens` / `get_draft_tokens` feeds
+   `take_draft_token_ids` → engine → scheduler draft-update methods. Ordinary
+   requests often transport `-1` placeholders, while structured-output requests
+   copy real tokens for grammar validation. Placeholder equality cannot identify
+   an actual proposal.
+3. `Scheduler.update_draft_token_ids` saves the metadata on `Request`; `schedule`
+   echoes it in `SchedulerOutput` for scheduled speculative requests. The async
+   `update_draft_token_ids_in_output` path echoes it directly alongside the
+   placeholder replacement. Existing token trimming/filtering/padding is unchanged.
+4. `execute_model` claims an echoed envelope once before request preparation.
+   `finish_requests` handles cancellation/preemption; `add_requests` allocates a
+   fresh generation, including streaming replacement and request-ID reuse.
+   Batch sorting maps request IDs to state rows; identity never relies on rows.
+5. Just before the target forward, prepared `input_ids` and `positions` are
+   compared against the claimed envelope. These tensors include the actual
+   sampled bonus token and GPU request-state drafts, after adaptive preparation.
+   No cached execution method reads this metadata in Milestone 1.
+
+Envelopes are primitive dictionaries with worker UUID, fresh request generation,
+request ID, worker-monotonic proposal sequence, target start position, two draft
+token IDs and their absolute positions. Producer snapshots use the post-sampling
+GPU computed-token count: that count is the next target start, and draft positions
+are start+1 and start+2. The bonus token is not predicted. Consumer requires the
+entire three-row position sequence and both actual draft tokens to match, and
+requires exactly two scheduled drafts. It matches the full echoed envelope to
+its pending copy before marking an identity matched once.
+
+The scheduler can truncate proposals due to token budget, prefill chunking or
+grammar constraints; batching can reorder/reuse state slots; adaptive verification
+can reallocate draft rows. Prefill/profile/dummy, non-two-token, adaptive, absent,
+replayed or mismatched envelopes produce no matched identity. All pending entries
+are claimed/discarded on each step, so delayed/unscheduled pipelines conservatively
+fall back rather than retaining ambiguous proposals. Cancellation/preemption and
+reuse clear metadata. Preparation/forward/sampling exceptions clear pending,
+staged and matched identities plus handler metadata, then propagate unchanged.
+A future prediction consumer must use only a successfully matched identity and
+must still discard its own mailbox on these reset paths.
+
+CPU tests use fake rows and serialized envelopes, plus the actual two scheduler
+draft-update method bodies extracted by AST to avoid importing the GPU runtime.
+They cover row reordering, sequence progression, one-shot consumption, request
+reuse/cancellation, same-token stale proposals, grammar edits, truncation, wrong
+positions, zero drafts, missing/unscheduled envelopes, prefill/profile rejection
+and errors before/after matching. This is not an exercised GPU EAGLE path. Extra
+D2H snapshots are a debug-only correctness mechanism; performance and speculative
+runtime compatibility remain Milestone 2 work requiring approval.
+
+Milestone 1 vLLM commit: `7a2dda7`; exported patch:
+`patches/cpu_expert_loading/0004-proposal-identity.patch`. Apply after patches
+0001–0003. Final complete CPU suite: **84 tests passed**. No GPU tests were run.
