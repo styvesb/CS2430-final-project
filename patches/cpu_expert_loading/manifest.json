@@ -1,7 +1,7 @@
 {
   "project_base_commit": "5f0425a52b4d3e5b00a75b020c5532a13383053d",
   "upstream_commit": "5df63a7203cdb9328d824a27b682e77c7b9928be",
-  "feature_commit": "c1666328827bf3d04bfa763e3fc3c691a3981478",
+  "feature_commit": "f3775746077afb7109e6be9b0a22af4114ab9727",
   "feature_branch": "feature/cpu-backed-experts",
   "environment": ".venv-residency",
   "python": "3.14.4 (main, Aug 20 2026, 10:41:58) [GCC 15.2.0]",
@@ -24,5 +24,8 @@
   "eagle_baseline_validation": "experiments/eagle_demand_smoke_v3/results.json",
   "eagle_baseline_feature_commit": "14baa395e1573c21ed4fc34d9fab9364f4491adf",
   "ridge_observation_patch": "patches/cpu_expert_loading/0006-ridge-observation.patch",
-  "ridge_observation_validation": "experiments/ridge_observation_smoke_v1/results.json"
+  "ridge_observation_validation": "experiments/ridge_observation_smoke_v1/results.json",
+  "observation_feature_commit": "c1666328827bf3d04bfa763e3fc3c691a3981478",
+  "guided_admission_patch": "patches/cpu_expert_loading/0007-guided-admission.patch",
+  "guided_comparison_validation": "experiments/guided_comparison_v1/summary.json"
 }

@@ -914,3 +914,167 @@ case fails explicitly before use. Neither Ridge-guided admission nor changed
 pass ownership is implemented. Full-model numerical equivalence, broader request
 coverage and performance benefits remain unestablished. Milestone 4 requires
 separate approval; no work on it was started here.
+
+## Milestone 4 interface: synchronous bounded guided admission
+
+`VLLM_RESIDENCY_GUIDED=1` enables guided mode (default `0`). It requires the
+supported CPU-backed EAGLE configuration and identity validation. It activates the
+existing capture/artifact path even if `VLLM_RESIDENCY_OBSERVE=0`; guided mode takes
+precedence if both flags are enabled. No artifact, acceptance, routing or transfer
+mechanism is changed. The eight-slot / 75,497,472-byte pool is unchanged.
+
+Pass ownership is mode-specific:
+
+- Demand and observation: layer 0 starts `begin_pass(None)`, layer boundaries
+  advance it, last layer ends it (the existing lifecycle).
+- Guided: identity verification marks a valid envelope without consuming its
+  score. Immediately before target `model(...)`, the V2 runner consumes that
+  envelope's score once and calls `CachedExecution.begin_forward(scores)`.
+  This invokes `begin_pass(scores)` before first MoE demand. Guided layer calls
+  require that pass already exists and only advance it; the runner ends it after
+  the target forward. There is no second layer-0 initialization.
+
+The runner uses `None` scores for profiling, prefill and missing/mismatched
+predictions. The existing scheduler then serves demand only. Invalid score shape
+or nonfinite/nonnumeric scores fall back too. Unfinished passes reset to a new
+safe demand pass; request removal and exceptions abort active guided state.
+Observer and identity error cleanup remains in place. Out-of-order layers or
+unbound direct guided layer execution fail explicitly rather than silently
+starting another pass. Direct MoE-block guided callers must supply begin/end.
+
+The existing four-layer lookahead, K=8 per-layer ranking, deadline-first admission,
+protection release, mandatory override, locks and token grouping are reused
+without policy changes. Scores compare within a layer; layer deadline precedes
+score in cross-layer ordering. With only eight slots, the earliest layer can
+occupy the whole pool; a four-layer window does not promise four resident layers.
+All admissions are blocking CPU-to-GPU copies. No transfer/compute overlap is
+implemented or claimed. `DraftResidencyController` remains unchanged: its older
+combined mailbox/begin API would double-own passes, so this runner bridge uses
+the existing observer mailbox and explicit execution lifecycle methods instead.
+
+Accounting records successful full-expert transfers separately:
+
+- `predicted_experts_admitted` and `speculative_loads`: new successful predicted
+  admissions (resident protected experts do not increment these counters).
+- `speculative_bytes`, `mandatory_loads`, `mandatory_bytes`: expert payload bytes,
+  using actual store slot size, including both gate/up and down tensors.
+- Cache hits/misses: actual demand lookups per execution group; evictions are total.
+- `planning_admission_ns`: wall time for begin/prepare/finish, including synchronous
+  predicted transfers and any release fence; this is not pure CPU planning time.
+- Lifecycle: guided passes, demand fallbacks, reset counts and reasons. Observer
+  diagnostics separately retain matching/rejected predictions and prediction time.
+
+Normal successful execution must satisfy `cache.loads == speculative_loads +
+mandatory_loads`, and `cache.misses == mandatory_loads`. Bytes exclude allocator /
+protocol overhead and do not attempt partial-transfer accounting after hardware
+copy failures. No changes to victim selection or residency capacity were made.
+
+### Controlled GPU correctness comparison procedure
+
+Approved command (fresh output directory required for reruns):
+
+```bash
+OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 VECLIB_MAXIMUM_THREADS=4 \
+  .venv-residency/bin/python -m residency.guided_comparison \
+  --output-dir experiments/guided_comparison_v1 \
+  > experiments/guided_comparison_v1.log 2>&1
+```
+
+It loads one model, then runs demand → observation → guided with identical
+EAGLE settings, seed 2430, prompt, greedy 12-token sampling, BLAS settings, common
+identity tracing/accounting and 72 MiB pool. Prefix caching is explicitly disabled
+in every mode to prevent prompt reuse from reducing later modes' work. This is a
+documented control setting for this comparison, not a comparison to earlier
+prefix-enabled smoke counters. The same two physical slot tensors are reused;
+GPU work is fenced before clearing logical residency, counters and pass diagnostics
+between requests. These three deliberate cold-cache setup resets are separate
+from runtime error/reset counters. One worker's artifact is loaded on first use
+in observation and reused in guided mode; no Ridge inference occurs in demand.
+Startup uses demand mode; subsequent diagnostics exclude startup work after resets.
+Standalone guided-at-start profiling is guarded but not separately GPU-exercised
+by this controlled test. Expected memory: 80–95 GiB host plus about 100 MiB Ridge,
+25–30 GiB GPU peak including KV/workspaces; expected runtime 10–15 minutes.
+
+This checks output-token consistency, mandatory fallback, identity consumption,
+accounting and ownership. It does not establish broad full-model numerical
+identity or a latency/throughput benefit. It deliberately does not record request
+latency as a performance comparison. CPU-only tests include wrong predictions,
+missing/invalid/stale results, single pass ownership, capacity, grouped demand,
+consecutive passes and cleanup after cancellation, kernel errors and incomplete
+forwards. Milestone 5 evaluation remains unapproved.
+
+### Milestone 4 completed validation
+
+vLLM commit: `f377574`; exported as
+`patches/cpu_expert_loading/0007-guided-admission.patch` (apply after 0001–0006).
+The final complete CPU suite passed **98 tests**, including deliberate wrong-rank
+mandatory loading, deferred/one-shot consumption, stale identity cleanup, invalid
+scores, capacity, kernel exceptions and incomplete pass resets. Log:
+`experiments/milestone4_cpu_tests.log`. No predictor training, dataset changes,
+original installed source changes or environment changes were made.
+
+The approved GPU comparison completed and exited with no errors:
+`experiments/guided_comparison_v1/summary.json`, per-mode `{demand,observation,guided}.json`
+and generation reports; persistent log `experiments/guided_comparison_v1.log`.
+A subsequent process/GPU check found no comparison/engine process and 0 MiB used.
+All three modes produced identical 12-token output:
+` Paris. The capital of the United Kingdom is London. The`.
+
+All modes executed all 48 target layers, retained 96 full expert CPU parameters,
+reported zero full expert GPU parameter bytes outside the pool, and kept the
+same two physical slot pointers and 75,497,472-byte budget. Every mode recorded
+7 proposals / 14 draft tokens, 6 verification passes / 12 verified tokens and
+5 accepted draft tokens. The comparison summary reports `same_output_tokens=true`
+and an empty error list.
+
+Per-request cold-cache counts (startup excluded):
+
+| Field | Demand | Observation | Guided |
+|---|---:|---:|---:|
+| Matching predictions consumed | 0 | 5 | 5 |
+| New predicted admissions / speculative loads | 0 | 0 | 1,920 |
+| Speculative bytes | 0 | 0 | 18,119,393,280 |
+| Mandatory loads / demand misses | 6,578 | 6,578 | 5,667 |
+| Mandatory bytes | 62,077,796,352 | 62,077,796,352 | 53,480,521,728 |
+| Total successful expert loads | 6,578 | 6,578 | 7,587 |
+| Demand hits | 2,254 | 2,254 | 3,165 |
+| Total evictions | 6,570 | 6,570 | 7,579 |
+| Planning + admission wall time, total ms | 4.797955 | 4.859795 | 1,532.372018 |
+
+All byte/load assertions balanced. Guided execution recorded **5 guided passes**,
+**2 demand-only fallback passes** (`prefill` and missing/mismatched prediction),
+and **0 runtime resets**. These fallbacks are expected from the original prefill
+identity exclusion. Observation and guided each generated 6 predictions, consumed
+5 matching scores exactly once, rejected/cleaned the final unused score once,
+loaded the artifact once in this worker, and finished without a pending result.
+No rejected identity triggered a guided plan.
+
+Prediction stage wall-time medians across six proposals per mode:
+
+| Stage, ms | Observation | Guided |
+|---|---:|---:|
+| Copy/readiness | 0.072591 | 0.072186 |
+| Preprocessing | 0.062786 | 0.062116 |
+| Projection/bias/finite check | 2.536648 | 2.507675 |
+
+Timing definitions and exclusions from Milestone 3 still apply. Guided planning
+includes blocking predicted transfers; it is not pure ranking time. Request
+latency was not benchmarked. In this one request, mandatory loads decreased by
+911 but 1,920 speculative loads increased **total transfers by 1,009 experts /
+9,522,118,656 bytes**. This is evidence of a transfer tradeoff, not a performance
+improvement. No policy tuning or predictor optimization was performed.
+
+SHA-256 of per-mode evidence:
+
+- `demand.json`: `c89489a51bfa75a744fc8c86b29fc3428716b33d67bc4c6c0144eb74dd832332`
+- `observation.json`: `48d29dd5352911b2e9d3efcf16af54d15f6f56d25c40b83dfd185529cd0509a1`
+- `guided.json`: `ce0f9a63a4b947cf1f3d86523fb3b2c31516d9aadfe6208cd608972f797e4ddf`
+
+Limits: one prompt and token-output consistency do not establish general or
+full-model numerical equivalence. Wrong predictions and exceptional transitions
+were tested on CPU; the GPU run used the actual Ridge model, including mandatory
+loads for prediction misses. Direct guided-at-start profiling was not separately
+GPU-tested. Mode transitions/cache resets are comparison-only controls; production
+configuration should be fixed for a worker. No asynchronous transfers, overlap,
+performance evaluation, horizon correction or Milestone 5 work was implemented.
+Milestone 4 is complete; further work requires approval.

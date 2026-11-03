@@ -25,22 +25,85 @@ class CachedExecution:
         self.cache = ExpertCache(self.store)
         self.scheduler = ResidencyScheduler(self.cache, layers=len(layers), predicted_per_layer=0)
         self.executed_layers = set()
+        self.guided = False
+        self.lifecycle = dict(guided_passes=0, demand_fallbacks=0, resets=0)
+        self.fallback_reasons = {}
+        import os
+        flag = os.getenv('VLLM_RESIDENCY_GUIDED', '0')
+        if flag not in ('0','1'):
+            raise ValueError('VLLM_RESIDENCY_GUIDED must be 0 or 1')
+        self.configure_guidance(flag == '1')
+
+    def configure_guidance(self, guided):
+        if self.scheduler.active:
+            raise RuntimeError('Cannot change mode during a pass')
+        self.guided = guided
+        self.scheduler.predicted_per_layer = 8 if guided else 0
+
+    def begin_forward(self, scores=None, reason='missing_prediction'):
+        if not self.guided:
+            raise RuntimeError('Runner lifecycle is only for guided mode')
+        if self.scheduler.active:
+            self.abort_forward('unfinished_previous_pass')
+            scores, reason = None, 'unfinished_previous_pass'
+        if scores is not None:
+            import numpy as np
+            try:
+                values = np.asarray(scores)
+                valid = values.shape == (self.scheduler.layers,self.scheduler.experts) and np.isfinite(values).all()
+            except (TypeError, ValueError):
+                valid = False
+            if not valid:
+                scores, reason = None, 'invalid_prediction'
+        self.scheduler.begin_pass(scores)
+        if scores is None:
+            self.lifecycle['demand_fallbacks'] += 1
+            self.fallback_reasons[reason] = self.fallback_reasons.get(reason,0)+1
+        else:
+            self.lifecycle['guided_passes'] += 1
+
+    def end_forward(self):
+        if self.guided:
+            try:
+                self.scheduler.end_pass()
+            except Exception:
+                self.abort_forward('incomplete_pass')
+                raise
+
+    def abort_forward(self, reason):
+        if self.scheduler.active:
+            self.scheduler.abort_pass()
+            self.lifecycle['resets'] += 1
+            self.fallback_reasons[reason] = self.fallback_reasons.get(reason,0)+1
+
+    def diagnostics(self):
+        return dict(guided=self.guided, lifecycle=dict(self.lifecycle),
+                    fallback_reasons=dict(self.fallback_reasons), scheduler=dict(self.scheduler.metrics),
+                    cache_loads=self.cache.loads, cache_hits=self.cache.hits,
+                    cache_misses=self.cache.misses, cache_evictions=self.cache.evictions)
 
     def apply(self, layer_id, x, weights, ids):
         from .execution import execute_routed, vllm_unquantized_kernel
         scheduler = self.scheduler
-        if layer_id == 0:
+        if self.guided and not scheduler.active:
+            raise RuntimeError('Guided layer execution requires runner-owned pass initialization')
+        if not self.guided and layer_id == 0:
             if scheduler.active:
                 raise RuntimeError('Previous model forward did not finish; reset explicitly')
             scheduler.begin_pass(None)
         try:
             output = execute_routed(scheduler, layer_id, x, weights, ids, vllm_unquantized_kernel)
             self.executed_layers.add(layer_id)
-            if layer_id == scheduler.layers-1:
+            if not self.guided and layer_id == scheduler.layers-1:
                 scheduler.end_pass()
             return output
         except Exception:
-            scheduler.abort_pass()
+            if not scheduler.active:
+                # execute_routed already aborts on kernel failures.
+                self.lifecycle['resets'] += 1
+                self.fallback_reasons['layer_execution_error'] = self.fallback_reasons.get('layer_execution_error',0)+1
+            else:
+                self.abort_forward('layer_execution_error')
             raise
 
 

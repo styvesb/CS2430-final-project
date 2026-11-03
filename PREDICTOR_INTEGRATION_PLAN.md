@@ -160,3 +160,11 @@ cleaned up. The original artifact SHA/schema and exact scaler preprocessing are
 validated; observer scores never reach residency decisions. See RESIDENCY.md
 for timings, evidence and precision-correction details. Milestone 4 remains a
 proposal requiring approval; scheduler/pass ownership has not been changed.
+
+Milestone 4 status: completed with runner-owned guided passes, the unchanged
+four-layer K=8 scheduler, synchronous mandatory fallback, 98 passing CPU tests
+and an approved cold-cache three-mode GPU correctness comparison. Output tokens
+matched in all modes and all accounting/budget checks passed. Guided mode reduced
+mandatory loads but increased total transfers in this smoke; no benefit is
+claimed. See RESIDENCY.md for exact evidence and limitations. Milestone 5 remains
+unapproved and has not begun.

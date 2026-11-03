@@ -21,7 +21,9 @@ class EagleDiagnostics:
         assert result['speculation']['proposals'] > 0
         assert result['speculation']['verified_tokens'] > 0
         result['alignment_matched'] = sum(e['matched'] for e in result['alignment'])
-        assert runner.get_model()._residency_execution.scheduler.predicted_per_layer == 0
+        execution=runner.get_model()._residency_execution
+        assert execution.scheduler.predicted_per_layer == (8 if execution.guided else 0)
+        result['execution']=execution.diagnostics()
         tracker=runner._residency_proposals
         if hasattr(tracker,'observer'):
             result['observation']=tracker.observer.diagnostics()

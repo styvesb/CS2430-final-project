@@ -1,5 +1,18 @@
 """Deadline-first policy over uncalibrated per-layer ranking scores."""
 import numpy as np
+from functools import wraps
+from time import perf_counter_ns
+
+
+def measured_planning(method):
+    @wraps(method)
+    def wrapped(self, *args, **kwargs):
+        start = perf_counter_ns()
+        try:
+            return method(self, *args, **kwargs)
+        finally:
+            self.metrics["planning_admission_ns"] += perf_counter_ns()-start
+    return wrapped
 
 
 class ResidencyScheduler:
@@ -12,11 +25,15 @@ class ResidencyScheduler:
         self.cache = cache
         self.layers, self.experts = layers, experts
         self.lookahead, self.predicted_per_layer = lookahead, predicted_per_layer
+        self.metrics = dict(predicted_experts_admitted=0, speculative_loads=0,
+                            speculative_bytes=0, mandatory_loads=0, mandatory_bytes=0,
+                            planning_admission_ns=0)
         self.active = False
         self.protected = set()
         self.locked = set()
         self.used = set()
 
+    @measured_planning
     def begin_pass(self, prediction_scores=None):
         if self.active:
             raise RuntimeError("End the current pass first")
@@ -71,7 +88,11 @@ class ResidencyScheduler:
                 if victim is None or self._value(victim) >= self._value(key):
                     continue
             self.cache.admit(key, victim)
+            self.metrics['predicted_experts_admitted'] += 1
+            self.metrics['speculative_loads'] += 1
+            self.metrics['speculative_bytes'] += self.cache.store.slot_bytes
 
+    @measured_planning
     def prepare_layer(self, layer_id):
         self._check(layer_id)
         self._advance()
@@ -102,6 +123,8 @@ class ResidencyScheduler:
                     if victim is None:
                         raise RuntimeError("No evictable slot")
                 self.cache.admit(key, victim)
+                self.metrics['mandatory_loads'] += 1
+                self.metrics['mandatory_bytes'] += self.cache.store.slot_bytes
             self.used.add(key)
         self.cache.store.synchronize()
         return {key[1]: self.cache.resident[key] for key in keys}
@@ -115,6 +138,7 @@ class ResidencyScheduler:
         self.used.clear()
         self.locked.clear()
 
+    @measured_planning
     def finish_layer(self, layer_id):
         self._check(layer_id)
         if not self.prepared:

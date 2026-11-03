@@ -1,0 +1,155 @@
+From f3775746077afb7109e6be9b0a22af4114ab9727 Mon Sep 17 00:00:00 2001
+From: Styves Barros Miranda <styves.barros@gmail.com>
+Date: Tue, 3 Nov 2026 04:42:54 +0000
+Subject: [PATCH] Start runner-owned guided verification passes with mandatory
+ demand fallback
+
+---
+ CPU_BACKED_RESIDENCY.md                       | 16 +++++++++++++
+ vllm/envs.py                                  |  1 +
+ vllm/v1/worker/gpu/model_runner.py            | 24 +++++++++++++++++++
+ vllm/v1/worker/gpu/proposal_identity.py       |  8 +++++--
+ .../target_dependent_ar/speculator.py         |  3 ++-
+ 5 files changed, 49 insertions(+), 3 deletions(-)
+
+diff --git a/CPU_BACKED_RESIDENCY.md b/CPU_BACKED_RESIDENCY.md
+index 37159ec..2b1c9b2 100644
+--- a/CPU_BACKED_RESIDENCY.md
++++ b/CPU_BACKED_RESIDENCY.md
+@@ -62,3 +62,19 @@ Milestone 2 smoke. Median copy/preprocessing/projection wall times over 6 sample
+ 0.072/0.067/2.552 ms. Full details, timing limits, CPU coverage and the exact
+ scikit-learn preprocessing compatibility correction are in companion RESIDENCY.md.
+ No guided admissions, residency changes or pass-ownership changes were added.
++
++Milestone 4 adds default-off `VLLM_RESIDENCY_GUIDED=1`. The V2 runner consumes a
++validated prediction before target execution and owns guided pass begin/end;
++MoE layers advance that existing pass only. Demand/observation retain their old
++layer-owned lifecycle. Missing/profile/prefill predictions use demand-only passes;
++exceptions/request removal abort active guided state. Existing four-layer K=8
++policy, locks, budget, mandatory routing and synchronous transfers are retained.
++
++Approved one-load/cold-cache three-mode correctness comparison passed with
++identical output token IDs and fixed 75,497,472-byte slot pointers. Demand and
++observation: 6578 mandatory loads, zero speculative loads. Guided: 1920 predicted
++admissions plus 5667 mandatory loads, 7587 total. All load/byte accounting balanced;
++48 target layers ran with CPU-owned full expert tensors and no full expert GPU
++parameters. Five guided passes and two demand fallbacks completed without resets.
++Total transfers increased in this request; no performance benefit is claimed.
++See companion RESIDENCY.md and experiments/guided_comparison_v1 for details.
+diff --git a/vllm/envs.py b/vllm/envs.py
+index f9b922a..788ef3e 100755
+--- a/vllm/envs.py
++++ b/vllm/envs.py
+@@ -615,6 +615,7 @@ def _resolve_rust_cli_path() -> str | None:
+ 
+ 
+ environment_variables: dict[str, Callable[[], Any]] = {
++    "VLLM_RESIDENCY_GUIDED": lambda: os.getenv("VLLM_RESIDENCY_GUIDED", "0"),
+     "VLLM_RESIDENCY_OBSERVE": lambda: os.getenv("VLLM_RESIDENCY_OBSERVE", "0"),
+     "VLLM_RESIDENCY_RIDGE_ARTIFACT": lambda: os.getenv("VLLM_RESIDENCY_RIDGE_ARTIFACT", "experiments/residency_ridge_alpha10000_v1/draft_ridge.npz"),
+     "VLLM_RESIDENCY_PROPOSAL_IDENTITY": lambda: os.getenv("VLLM_RESIDENCY_PROPOSAL_IDENTITY", "0"),
+diff --git a/vllm/v1/worker/gpu/model_runner.py b/vllm/v1/worker/gpu/model_runner.py
+index cc0210a..7ad39d5 100644
+--- a/vllm/v1/worker/gpu/model_runner.py
++++ b/vllm/v1/worker/gpu/model_runner.py
+@@ -1135,9 +1135,13 @@ class GPUModelRunner(LoRAModelRunnerMixin):
+ 
+     def _proposal_tracker(self):
+         import os
++        guide = os.getenv('VLLM_RESIDENCY_GUIDED', '0')
++        if guide not in ('0', '1'):
++            raise ValueError('VLLM_RESIDENCY_GUIDED must be 0 or 1')
+         observe = os.getenv('VLLM_RESIDENCY_OBSERVE', '0')
+         if observe not in ('0', '1'):
+             raise ValueError('VLLM_RESIDENCY_OBSERVE must be 0 or 1')
++        observe = '1' if guide == '1' else observe
+         if observe == '1' and os.getenv('VLLM_RESIDENCY_PROPOSAL_IDENTITY', '0') != '1':
+             raise ValueError('Observation requires proposal identity validation')
+         if os.getenv('VLLM_RESIDENCY_PROPOSAL_IDENTITY', '0') != '1':
+@@ -1154,9 +1158,14 @@ class GPUModelRunner(LoRAModelRunnerMixin):
+             self._residency_proposals.observer = RidgeObserver.from_artifact(os.getenv(
+                 'VLLM_RESIDENCY_RIDGE_ARTIFACT',
+                 'experiments/residency_ridge_alpha10000_v1/draft_ridge.npz'))
++        if hasattr(self._residency_proposals, 'observer'):
++            self._residency_proposals.observer.guided = guide == '1'
+         return self._residency_proposals
+ 
+     def _remove_request(self, req_id: str) -> bool:
++        execution = getattr(getattr(self, 'model', None), '_residency_execution', None)
++        if execution is not None and execution.guided:
++            execution.abort_forward('request_removed')
+         if (tracker := self._proposal_tracker()) is not None:
+             tracker.remove(req_id)
+         # Call model_state.remove_request *before* req_states.remove_request
+@@ -2057,6 +2066,18 @@ class GPUModelRunner(LoRAModelRunnerMixin):
+                         or bool(input_batch.is_prefilling_np[row])
+                         or self.adaptive_verification is not None)
+ 
++            execution = getattr(self.model, '_residency_execution', None)
++            if execution is not None and execution.guided:
++                scores = None
++                reason = 'missing_or_mismatched_prediction'
++                if dummy_run or is_profile:
++                    reason = 'profiling'
++                elif input_batch.has_prefill:
++                    reason = 'prefill'
++                elif tracker is not None and hasattr(tracker, 'observer') and len(tracker.matched) == 1:
++                    scores = tracker.observer.consume(next(iter(tracker.matched.values())))
++                execution.begin_forward(scores, reason)
++
+             with set_forward_context(
+                 attn_metadata,
+                 self.vllm_config,
+@@ -2088,6 +2109,9 @@ class GPUModelRunner(LoRAModelRunnerMixin):
+                     # Eager (NONE): call the raw model directly.
+                     model_output = self.model(**model_inputs)
+ 
++        execution = getattr(self.model, '_residency_execution', None)
++        if execution is not None and execution.guided:
++            execution.end_forward()
+         self.kv_connector.finish_forward()
+ 
+         if self.is_last_pp_rank:
+diff --git a/vllm/v1/worker/gpu/proposal_identity.py b/vllm/v1/worker/gpu/proposal_identity.py
+index 7b96276..3006302 100644
+--- a/vllm/v1/worker/gpu/proposal_identity.py
++++ b/vllm/v1/worker/gpu/proposal_identity.py
+@@ -67,8 +67,8 @@ class ProposalTracker:
+             if hasattr(self, 'observer'):
+                 self.observer.discard('verification_mismatch', request_id)
+             return None
+-        if hasattr(self, 'observer'):
+-            self.observer.consume(envelope)  # Scores intentionally never reach a scheduler.
++        if hasattr(self, 'observer') and not getattr(self.observer, 'guided', False):
++            self.observer.consume(envelope)  # Guided mode consumes at runner pass start.
+         self.matched[request_id] = envelope
+         return deepcopy(envelope)
+ 
+@@ -87,6 +87,10 @@ def clear_identity_on_error(function):
+                 tracker.pending.clear()
+                 tracker.staged.clear()
+                 tracker.matched.clear()
++            model = getattr(self, 'model', None)
++            execution = getattr(model, '_residency_execution', None)
++            if execution is not None and execution.guided:
++                execution.abort_forward('runner_exception')
+             speculator = getattr(self, 'speculator', None)
+             if speculator is not None and hasattr(speculator, '_residency_features'):
+                 speculator._residency_features = None
+diff --git a/vllm/v1/worker/gpu/spec_decode/target_dependent_ar/speculator.py b/vllm/v1/worker/gpu/spec_decode/target_dependent_ar/speculator.py
+index a244e3f..ca9852d 100644
+--- a/vllm/v1/worker/gpu/spec_decode/target_dependent_ar/speculator.py
++++ b/vllm/v1/worker/gpu/spec_decode/target_dependent_ar/speculator.py
+@@ -192,7 +192,8 @@ class TargetDependentARSpeculator(DraftModelSpeculator):
+     ) -> torch.Tensor:
+         import os
+         self._residency_features = [] if (
+-            os.getenv('VLLM_RESIDENCY_OBSERVE', '0') == '1'
++            (os.getenv('VLLM_RESIDENCY_OBSERVE', '0') == '1'
++             or os.getenv('VLLM_RESIDENCY_GUIDED', '0') == '1')
+             and self.method == 'eagle3' and not dummy_run and not is_profile
+             and num_speculative_tokens == 2 and input_batch.num_reqs == 1) else None
+         num_reqs = input_batch.num_reqs
+-- 
+2.53.0
+
