@@ -2,18 +2,30 @@
 from .cache import TorchExpertStore
 
 
-def create_expert_store(model, budget_bytes):
+def create_expert_store(model, budget_bytes=None):
     if hasattr(model, '_residency_expert_store'):
         raise RuntimeError('An expert store already exists for this model')
     from vllm.model_executor.layers.fused_moe.cpu_backed import expert_views
-    store = TorchExpertStore(expert_views(model), budget_bytes, device='cuda')
+    import os
+    import torch
+    from .capacity import cache_allocation
+    weights = expert_views(model)
+    slots, allocated, _ = cache_allocation(weights, budget_bytes,
+        os.getenv('VLLM_CPU_EXPERT_CACHE_SLOTS'))
+    free, _ = torch.cuda.mem_get_info()
+    if allocated + 1024**3 > free:
+        raise RuntimeError('Insufficient free GPU memory for expert slots plus 1 GiB reserve')
+    store = TorchExpertStore(weights, allocated, device='cuda')
+    store.configured_capacity = slots
+    if store.capacity != slots:
+        raise RuntimeError('Expert cache allocation differs from configured capacity')
     model._residency_expert_store = store
     return store
 
 
 class CachedExecution:
     """One demand-only scheduler/cache shared by all layers of one loaded model."""
-    def __init__(self, model, budget_bytes):
+    def __init__(self, model, budget_bytes=None):
         from .cache import ExpertCache
         from .scheduler import ResidencyScheduler
         self.store = create_expert_store(model, budget_bytes)
@@ -87,6 +99,13 @@ class CachedExecution:
         return dict(guided=self.guided, lifecycle=dict(self.lifecycle),
                     prefetch_budget=self.prefetch_budget,
                     active_prefetch_budget=self.scheduler.predicted_per_layer,
+                    cache_capacity=self.store.capacity,
+                    configured_capacity=getattr(self.store,'configured_capacity',self.store.capacity),
+                    cache_allocated_bytes=self.store.allocated_bytes,
+                    expert_slot_bytes=self.store.slot_bytes,
+                    occupied_slots=len(self.cache.resident),
+                    peak_occupancy=self.cache.peak_occupancy,
+                    cache_pointers=[b.data_ptr() for b in self.store.buffers],
                     fallback_reasons=dict(self.fallback_reasons), scheduler=dict(self.scheduler.metrics),
                     transfer_timing=dict(self.store.timing),
                     load_lifecycle=self.cache.tracker.diagnostics(),
@@ -118,7 +137,7 @@ class CachedExecution:
             raise
 
 
-def bind_cached_execution(model, budget_bytes):
+def bind_cached_execution(model, budget_bytes=None):
     from vllm.model_executor.layers.fused_moe.cpu_backed import CPUBackedMoEMethod
     methods = [m.quant_method for m in model.modules()
                if isinstance(getattr(m, 'quant_method', None), CPUBackedMoEMethod)]
@@ -126,8 +145,6 @@ def bind_cached_execution(model, budget_bytes):
         return
     if hasattr(model, '_residency_execution'):
         raise RuntimeError('Execution is already bound; weight reload is unsupported')
-    if budget_bytes < 8*9437184:
-        raise ValueError('GPU expert budget must hold eight complete BF16 experts')
     execution = CachedExecution(model, budget_bytes)
     model._residency_execution = execution
     for method in methods:

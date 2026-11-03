@@ -32,10 +32,11 @@ def load_plan(path):
     if hashlib.sha256(workload.read_bytes()).hexdigest()!=manifest['workload_sha256']:
         raise ValueError('Frozen workload changed')
     protocol=manifest.get('protocol')
-    if protocol not in ('pilot','baseline','budget-smoke-v1','budget-sweep-v1'):raise ValueError('Unknown protocol')
+    capacity_protocol=protocol in ('capacity-smoke-v1','capacity-sweep-v1')
+    if protocol not in ('pilot','baseline','budget-smoke-v1','budget-sweep-v1','capacity-smoke-v1','capacity-sweep-v1'):raise ValueError('Unknown protocol')
     budget_protocol=protocol in ('budget-smoke-v1','budget-sweep-v1')
     smoke=protocol=='budget-smoke-v1'
-    pilot=protocol=='pilot' or budget_protocol
+    pilot=protocol=='pilot' or budget_protocol or capacity_protocol
     expected_ids=list(PROMPT_IDS[:1] if pilot else PROMPT_IDS)
     if [p['id'] for p in manifest['prompts']]!=expected_ids:
         raise ValueError('Unexpected prompt selection')
@@ -53,6 +54,14 @@ def load_plan(path):
         fixed.update(modes=['guided'],top_k=manifest['top_k'])
         if smoke:
             fixed.update(top_k=2,cache_states=['cold'],max_tokens=12)
+    if capacity_protocol:
+        slots=manifest.get('cache_slots')
+        size=manifest.get('expert_slot_bytes')
+        if type(slots) is not int or slots not in (8,16,32,64) or type(size) is not int or size<=0:
+            raise ValueError('Invalid capacity manifest')
+        fixed.update(modes=['demand','guided'],cache_bytes=slots*size)
+        if protocol=='capacity-smoke-v1':
+            fixed.update(cache_slots=16,cache_states=['cold'],max_tokens=12)
     if any(manifest.get(k)!=v for k,v in fixed.items()):
         raise ValueError('Fixed evaluation configuration changed')
     return manifest
@@ -76,9 +85,15 @@ class MeasurementWorker(ComparisonWorker):
         model=self.model_runner.get_model();e=model._residency_execution
         experts=[p for name,p in model.named_parameters() if 'w13_weight' in name or 'w2_weight' in name]
         assert len(experts)==96 and all(p.device.type=='cpu' and p.is_pinned() for p in experts)
-        assert e.store.allocated_bytes==75497472 and len(e.cache.resident)<=8 and not e.scheduler.active
+        owned=sum(b.numel()*b.element_size() for b in e.store.buffers)
+        assert owned==e.store.allocated_bytes==e.store.capacity*e.store.slot_bytes
+        assert len(e.cache.resident)<=e.cache.peak_occupancy<=e.store.capacity and not e.scheduler.active
         result=dict(execution=e.diagnostics(),speculation=dict(self.model_runner._residency_spec_stats),
                     cache_bytes=e.store.allocated_bytes,expert_gpu_bytes=0,layers=sorted(e.executed_layers))
+        import torch
+        free,total=torch.cuda.mem_get_info()
+        result['gpu_memory']=dict(free_bytes=free,total_bytes=total,
+            allocated_bytes=torch.cuda.memory_allocated(),reserved_bytes=torch.cuda.memory_reserved())
         tracker=self.model_runner._residency_proposals
         if hasattr(tracker,'observer'):result['prediction']=tracker.observer.diagnostics()
         return result
@@ -109,13 +124,19 @@ def evaluate(manifest_path,output,llm=None):
     # unvalidated until the separately approved GPU pilot.
     output.mkdir(parents=True,exist_ok=False)
     manifest=load_plan(manifest_path)
+    if manifest['protocol'].startswith('capacity-'):
+        from .capacity import checkpoint_slot_bytes
+        if manifest['expert_slot_bytes']!=checkpoint_slot_bytes('models/qwen3-target'):
+            raise ValueError('Manifest expert size differs from checkpoint metadata')
     # This frozen Phase B protocol records K=8. A future budget study needs
     # its own explicit protocol rather than silently changing this manifest.
     if os.getenv('VLLM_RESIDENCY_PREFETCH_BUDGET', '8') != str(manifest['top_k']):
         raise ValueError('Prefetch budget differs from frozen evaluation manifest')
+    if os.getenv('VLLM_CPU_EXPERT_CACHE_SLOTS','8')!=str(manifest.get('cache_slots',8)):
+        raise ValueError('Cache slots differ from evaluation manifest')
     for name in ('OPENBLAS_NUM_THREADS','OMP_NUM_THREADS','VECLIB_MAXIMUM_THREADS'):
         if os.getenv(name)!='4':raise ValueError('Set all documented CPU thread limits to 4')
-    os.environ.update(VLLM_CPU_BACKED_EXPERTS='1',VLLM_CPU_EXPERT_CACHE_BYTES='75497472',
+    os.environ.update(VLLM_CPU_BACKED_EXPERTS='1',VLLM_CPU_EXPERT_CACHE_BYTES=str(manifest['cache_bytes']),
                       VLLM_RESIDENCY_PROPOSAL_IDENTITY='1',VLLM_RESIDENCY_OBSERVE='0',VLLM_RESIDENCY_GUIDED='0')
     import platform,subprocess
     provenance=dict(manifest_sha256=hashlib.sha256(manifest_path.read_bytes()).hexdigest(),
@@ -129,7 +150,8 @@ def evaluate(manifest_path,output,llm=None):
         model_metadata_sha256={str(path):hashlib.sha256(path.read_bytes()).hexdigest() for path in
             [Path('models/qwen3-target/config.json'),Path('models/qwen3-target/model.safetensors.index.json'),
              Path('models/eagle3-draft/config.json')]})
-    provenance.update(prefetch_budget=manifest['top_k'],reused_engine=llm is not None)
+    provenance.update(prefetch_budget=manifest['top_k'],reused_engine=llm is not None,
+                      cache_slots=manifest.get('cache_slots',8),cache_bytes=manifest['cache_bytes'])
     provenance['project_dirty']=subprocess.check_output(['git','status','--porcelain'],text=True)
     provenance['vllm_dirty']=subprocess.check_output(['git','-C','runtime/vllm','status','--porcelain'],text=True)
     if provenance['project_dirty'] or provenance['vllm_dirty']:
@@ -165,7 +187,10 @@ def evaluate(manifest_path,output,llm=None):
                     diagnostics=llm.llm_engine.collective_rpc('get_measurement_diagnostics')[0]
                     if diagnostics['execution']['prefetch_budget']!=manifest['top_k']:
                         raise RuntimeError('Worker budget/manifest mismatch')
-                    audit_accounting(diagnostics['execution'],9437184)
+                    if (diagnostics['cache_bytes']!=manifest['cache_bytes'] or
+                            diagnostics['execution']['cache_capacity']!=manifest.get('cache_slots',8)):
+                        raise RuntimeError('Worker capacity/manifest mismatch')
+                    audit_accounting(diagnostics['execution'],diagnostics['execution']['expert_slot_bytes'])
                     spec=diagnostics['speculation']
                     acceptance=spec['accepted_tokens']/spec['verified_tokens'] if spec['verified_tokens'] else None
                     record=dict(prompt_id=prompt['id'],request_id=response.request_id,mode=mode,cache_state=state,repeat=repeat,seed=2430,

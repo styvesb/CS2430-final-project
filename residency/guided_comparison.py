@@ -33,6 +33,7 @@ class ComparisonWorker(EagleDiagnostics):
         if not preserve_cache:
             cache.resident.clear();cache.recency.clear();cache.clock=0
             cache.load_origin.clear()
+        cache.peak_occupancy=len(cache.resident)
         for key in execution.store.timing:execution.store.timing[key]=0
         cache.hits=cache.misses=cache.loads=cache.evictions=0
         for key in execution.scheduler.metrics:execution.scheduler.metrics[key]=0

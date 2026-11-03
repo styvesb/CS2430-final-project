@@ -30,5 +30,8 @@
   "guided_comparison_validation": "experiments/guided_comparison_v1/summary.json",
   "guided_feature_commit": "f3775746077afb7109e6be9b0a22af4114ab9727",
   "measurement_preparation_patch": "patches/cpu_expert_loading/0008-measurement-preparation.patch",
-  "measurement_gpu_validation": "not run; Phase B requires approval"
+  "measurement_gpu_validation": "not run; Phase B requires approval",
+  "capacity_patch": "patches/cpu_expert_loading/0009-slot-capacity-default.patch",
+  "capacity_base_commit": "3e1f5ff7eb2706d8912b8546f77bf7ad509816c6",
+  "capacity_feature_commit": "6518797e215dd2304f7fff46e310e77b9a742a84"
 }

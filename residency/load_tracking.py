@@ -13,11 +13,13 @@ class LoadTracker:
         self.events = deque(maxlen=event_limit)
         self.counts = Counter()
         self.pass_active = False
+        self.speculative_seen = set()
 
     def reset_request(self, preserve_cache=False):
         self.counts.clear()
         self.events.clear()
         self.last_eviction.clear()
+        self.speculative_seen.clear()
         self.pass_active = False
         if not preserve_cache:
             self.active.clear()
@@ -29,6 +31,7 @@ class LoadTracker:
         self.pass_id += 1
         self.pass_active = True
         self.last_eviction.clear()
+        self.speculative_seen.clear()
 
     def reserve_id(self):
         self.next_id += 1
@@ -46,6 +49,10 @@ class LoadTracker:
             self.counts['speculative_evicted_'+suffix] += 1
 
     def loaded(self, key, load_id, origin):
+        if origin == 'speculative' and self.pass_active:
+            if key in self.speculative_seen:
+                self.counts['repeated_speculative_admissions'] += 1
+            self.speculative_seen.add(key)
         previous = self.last_eviction.get(key) if self.pass_active else None
         if origin == 'mandatory' and previous is not None:
             self.counts['observed_mandatory_reloads'] += 1
@@ -79,9 +86,11 @@ class LoadTracker:
                                     residents=deepcopy(list(self.active.values()))))
         self.pass_active = False
         self.last_eviction.clear()
+        self.speculative_seen.clear()
 
     def diagnostics(self):
         counts = dict(self.counts)
+        counts['repeated_speculative_admissions'] = self.counts['repeated_speculative_admissions']
         counts['speculative_unique_used'] = self.counts['speculative_unique_used']
         counts['speculative_never_used_so_far'] = (self.counts['speculative_loads']
                                                   - self.counts['speculative_unique_used'])

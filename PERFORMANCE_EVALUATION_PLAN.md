@@ -329,3 +329,42 @@ overwritten. All outputs are experimental artifacts. Ascending fixed order,
 one prompt and one sample per condition cannot support significance claims;
 cache-state pairs and K=0/K=8 comparisons must be presented separately. Percentage
 changes with a zero reference are undefined and must be reported as such.
+
+## Phase C3 — approved capacity smoke and sweep
+
+One validation prompt, seed 2430, BF16/eager, fixed two-token EAGLE-3, K=8,
+lookahead=4, existing 12-token warmup and 24-token measured/primer limits. Slot
+capacities 8/16/32/64 give real expert payloads 72/144/288/576 MiB. Separate
+versioned manifests and a hash index are generated from checkpoint metadata.
+
+Each capacity uses a fresh worker. First run a 16-slot smoke with a warmup and
+12-token measured cold request in both demand and guided modes. Require output
+and acceptance equivalence, pointer stability and capacity/accounting checks.
+Only then reuse that worker for the complete 16-slot block, followed by fresh
+8/32/64-slot workers. Every full block contains demand and guided modes, each
+with warmup, measured cold, primer, measured warm: eight requests per capacity,
+32 total, plus four smoke requests. There are 16 measured sweep records. Fixed
+capacity order is 16/8/32/64; mode order is demand/guided. This ordering and one
+prompt/sample per condition limit inference about noise or significance.
+
+Before each worker, save NVIDIA memory availability and require one GPU with at
+least 30 GiB free. The runtime independently checks cache allocation against
+actual free memory before creating its slots. With the unchanged 0.5 GPU memory
+utilization, vLLM sizes KV storage after accounting for model/cache allocation.
+Expected runtime 35–45 minutes for four checkpoint loads and the short requests;
+rough compute cost is 0.6–0.75 times the instance hourly rate (rate unknown).
+Sequential workers use about 80–95 GiB host memory and 25–30 GiB GPU memory.
+No concurrent model instances, automatic retries or larger workload are allowed.
+
+```bash
+.venv/bin/python -m residency.capacity_sweep --prepare \
+  --output-dir experiments/capacity_plans_v1
+OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 VECLIB_MAXIMUM_THREADS=4 \
+  .venv-residency/bin/python -m residency.capacity_sweep --run-gpu \
+  --plan-dir experiments/capacity_plans_v1 \
+  --output-dir experiments/capacity_sweep_v1 \
+  > experiments/capacity_sweep_v1.log 2>&1
+```
+
+All output paths are exclusive. Parent and per-capacity logs are preserved. Any
+failure stops before starting the next capacity. No readmission guard is added.

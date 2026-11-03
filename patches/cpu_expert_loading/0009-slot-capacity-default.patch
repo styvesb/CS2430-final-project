@@ -1,0 +1,28 @@
+From 6518797e215dd2304f7fff46e310e77b9a742a84 Mon Sep 17 00:00:00 2001
+From: Styves Barros Miranda <styves.barros@gmail.com>
+Date: Tue, 3 Nov 2026 20:36:09 +0000
+Subject: [PATCH] Resolve default expert cache bytes from slot count and actual
+ weights
+
+---
+ vllm/model_executor/model_loader/utils.py | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/vllm/model_executor/model_loader/utils.py b/vllm/model_executor/model_loader/utils.py
+index 7ccb36e..ff68fe2 100644
+--- a/vllm/model_executor/model_loader/utils.py
++++ b/vllm/model_executor/model_loader/utils.py
+@@ -207,8 +207,8 @@ def process_weights_after_loading(
+     if enabled():
+         import os
+         from residency.vllm_storage import bind_cached_execution
+-        bind_cached_execution(model, int(os.environ.get(
+-            'VLLM_CPU_EXPERT_CACHE_BYTES', '75497472')))
++        cache_bytes = os.environ.get('VLLM_CPU_EXPERT_CACHE_BYTES')
++        bind_cached_execution(model, int(cache_bytes) if cache_bytes is not None else None)
+ 
+     # Needed for torchao model reloading via model.reload_weights
+     # @kylesayrs @jerryzh168 this can be removed if callers move to `reload_weights`
+-- 
+2.53.0
+

@@ -1157,3 +1157,31 @@ The frozen Phase B/C1 performance driver still declares K=8 and rejects a
 conflicting environment setting before model loading. A future budget experiment
 needs a separately approved explicit protocol; existing manifests/results are
 unchanged. No GPU tests were run for C2A.
+
+### Phase C3 — slot-count capacity and controlled sweep
+
+`VLLM_CPU_EXPERT_CACHE_SLOTS=8|16|32|64` must be set before worker/model
+initialization. With neither slots nor a legacy byte budget specified, the
+runtime allocates eight experts. The post-load binding computes bytes from real
+CPU expert tensors before GPU allocation. Explicit slot counts allocate exactly
+that many experts; a simultaneous byte limit must cover them. The legacy byte
+interface remains supported. Insufficient expert owners, invalid counts, or less
+than the allocation plus a 1 GiB free-memory reserve fail before allocating slots.
+The vLLM loading hook now passes an absent byte setting as None rather than a
+hard-coded 72 MiB default; all routing/kernel/synchronization paths are preserved.
+
+Diagnostics include configured/actual capacity, payload bytes, expert size,
+occupied slots, per-request peak occupancy and fixed buffer pointers. Warm resets
+start peak occupancy at the retained occupancy. Request snapshots include GPU
+free/allocated/reserved memory, outside request timing. Repeated speculative
+admissions are counted by expert identity within each pass using a bounded set;
+this is instrumentation only and never suppresses an admission.
+
+Canonical checkpoint expert size is read from gate/up/down BF16 safetensors
+metadata at plan preparation, and checked again against worker tensor ownership.
+For these weights, the pools are 72/144/288/576 MiB. Capacity protocols are
+`capacity-smoke-v1` (16 slots, 12-token cold demand/guided checks) and
+`capacity-sweep-v1` (8/16/32/64 slots, demand/guided, cold/warm, K=8).
+Frozen pilot/budget manifests are unchanged. Larger capacities naturally allow
+larger token groups under the existing execution adapter; this is a capacity
+consequence, not a routing or grouping-policy change.

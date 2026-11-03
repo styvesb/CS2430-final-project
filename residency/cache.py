@@ -78,6 +78,7 @@ class ExpertCache:
         self.recency = {}
         self.clock = 0
         self.hits = self.misses = self.loads = self.evictions = 0
+        self.peak_occupancy = 0
         from .load_tracking import LoadTracker
         self.tracker = LoadTracker()
 
@@ -116,6 +117,7 @@ class ExpertCache:
         finally:
             self.store.timing_kind = 'unclassified'
         self.resident[key] = slot
+        self.peak_occupancy = max(self.peak_occupancy, len(self.resident))
         self.load_origin[key] = 'unclassified'
         self.loads += 1
         self.tracker.loaded(key, load_id, kind)
