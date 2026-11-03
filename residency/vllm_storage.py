@@ -29,6 +29,13 @@ class CachedExecution:
         self.lifecycle = dict(guided_passes=0, demand_fallbacks=0, resets=0)
         self.fallback_reasons = {}
         import os
+        raw_budget = os.getenv('VLLM_RESIDENCY_PREFETCH_BUDGET', '8')
+        try:
+            self.prefetch_budget = int(raw_budget)
+        except ValueError:
+            raise ValueError('VLLM_RESIDENCY_PREFETCH_BUDGET must be 0, 2, 4, 6 or 8') from None
+        if self.prefetch_budget not in (0, 2, 4, 6, 8):
+            raise ValueError('VLLM_RESIDENCY_PREFETCH_BUDGET must be 0, 2, 4, 6 or 8')
         flag = os.getenv('VLLM_RESIDENCY_GUIDED', '0')
         if flag not in ('0','1'):
             raise ValueError('VLLM_RESIDENCY_GUIDED must be 0 or 1')
@@ -38,7 +45,7 @@ class CachedExecution:
         if self.scheduler.active:
             raise RuntimeError('Cannot change mode during a pass')
         self.guided = guided
-        self.scheduler.predicted_per_layer = 8 if guided else 0
+        self.scheduler.predicted_per_layer = self.prefetch_budget if guided else 0
 
     def begin_forward(self, scores=None, reason='missing_prediction'):
         if not self.guided:
@@ -78,6 +85,8 @@ class CachedExecution:
 
     def diagnostics(self):
         return dict(guided=self.guided, lifecycle=dict(self.lifecycle),
+                    prefetch_budget=self.prefetch_budget,
+                    active_prefetch_budget=self.scheduler.predicted_per_layer,
                     fallback_reasons=dict(self.fallback_reasons), scheduler=dict(self.scheduler.metrics),
                     transfer_timing=dict(self.store.timing),
                     load_lifecycle=self.cache.tracker.diagnostics(),

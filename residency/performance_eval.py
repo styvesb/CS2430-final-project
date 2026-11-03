@@ -31,8 +31,11 @@ def load_plan(path):
     workload=Path('prompts/workload_v2.jsonl')
     if hashlib.sha256(workload.read_bytes()).hexdigest()!=manifest['workload_sha256']:
         raise ValueError('Frozen workload changed')
-    if manifest.get('protocol') not in ('pilot','baseline'):raise ValueError('Unknown protocol')
-    pilot=manifest.get('protocol')=='pilot'
+    protocol=manifest.get('protocol')
+    if protocol not in ('pilot','baseline','budget-smoke-v1','budget-sweep-v1'):raise ValueError('Unknown protocol')
+    budget_protocol=protocol in ('budget-smoke-v1','budget-sweep-v1')
+    smoke=protocol=='budget-smoke-v1'
+    pilot=protocol=='pilot' or budget_protocol
     expected_ids=list(PROMPT_IDS[:1] if pilot else PROMPT_IDS)
     if [p['id'] for p in manifest['prompts']]!=expected_ids:
         raise ValueError('Unexpected prompt selection')
@@ -44,12 +47,31 @@ def load_plan(path):
                modes=['demand','observation','guided'],max_tokens=24,warmup_tokens=12,
                max_model_len=256,max_num_batched_tokens=128,cache_bytes=75497472,
                top_k=8,lookahead=4,threads=4)
+    if budget_protocol:
+        if type(manifest.get('top_k')) is not int or manifest['top_k'] not in (0,2,4,6,8):
+            raise ValueError('Unsupported speculative budget')
+        fixed.update(modes=['guided'],top_k=manifest['top_k'])
+        if smoke:
+            fixed.update(top_k=2,cache_states=['cold'],max_tokens=12)
     if any(manifest.get(k)!=v for k,v in fixed.items()):
         raise ValueError('Fixed evaluation configuration changed')
     return manifest
 
 
 class MeasurementWorker(ComparisonWorker):
+    def set_prefetch_budget(self, budget):
+        # Explicit sweep-only reconfiguration at an inactive request boundary.
+        if type(budget) is not int or budget not in (0,2,4,6,8):
+            raise ValueError('Unsupported speculative budget')
+        e=self.model_runner.get_model()._residency_execution
+        if e.scheduler.active:raise RuntimeError('Cannot change budget during a pass')
+        os.environ['VLLM_RESIDENCY_PREFETCH_BUDGET']=str(budget)
+        e.prefetch_budget=budget
+        e.configure_guidance(e.guided)
+        return dict(budget=budget,environment=os.environ['VLLM_RESIDENCY_PREFETCH_BUDGET'],
+                    cache_bytes=e.store.allocated_bytes,
+                    pointers=[b.data_ptr() for b in e.store.buffers])
+
     def get_measurement_diagnostics(self):
         model=self.model_runner.get_model();e=model._residency_execution
         experts=[p for name,p in model.named_parameters() if 'w13_weight' in name or 'w2_weight' in name]
@@ -82,11 +104,15 @@ def request(llm,prompt,params):
     return final,timing
 
 
-def evaluate(manifest_path,output):
+def evaluate(manifest_path,output,llm=None):
     # This function is never called in Phase A. All engine behavior remains
     # unvalidated until the separately approved GPU pilot.
     output.mkdir(parents=True,exist_ok=False)
     manifest=load_plan(manifest_path)
+    # This frozen Phase B protocol records K=8. A future budget study needs
+    # its own explicit protocol rather than silently changing this manifest.
+    if os.getenv('VLLM_RESIDENCY_PREFETCH_BUDGET', '8') != str(manifest['top_k']):
+        raise ValueError('Prefetch budget differs from frozen evaluation manifest')
     for name in ('OPENBLAS_NUM_THREADS','OMP_NUM_THREADS','VECLIB_MAXIMUM_THREADS'):
         if os.getenv(name)!='4':raise ValueError('Set all documented CPU thread limits to 4')
     os.environ.update(VLLM_CPU_BACKED_EXPERTS='1',VLLM_CPU_EXPERT_CACHE_BYTES='75497472',
@@ -103,6 +129,7 @@ def evaluate(manifest_path,output):
         model_metadata_sha256={str(path):hashlib.sha256(path.read_bytes()).hexdigest() for path in
             [Path('models/qwen3-target/config.json'),Path('models/qwen3-target/model.safetensors.index.json'),
              Path('models/eagle3-draft/config.json')]})
+    provenance.update(prefetch_budget=manifest['top_k'],reused_engine=llm is not None)
     provenance['project_dirty']=subprocess.check_output(['git','status','--porcelain'],text=True)
     provenance['vllm_dirty']=subprocess.check_output(['git','-C','runtime/vllm','status','--porcelain'],text=True)
     if provenance['project_dirty'] or provenance['vllm_dirty']:
@@ -110,7 +137,8 @@ def evaluate(manifest_path,output):
     (output/'run_info.json').write_text(json.dumps(provenance,indent=2)+'\n')
     from vllm import LLM,SamplingParams
     from vllm.sampling_params import RequestOutputKind
-    llm=LLM(model='models/qwen3-target',dtype='bfloat16',enforce_eager=True,max_num_seqs=1,
+    if llm is None:
+        llm=LLM(model='models/qwen3-target',dtype='bfloat16',enforce_eager=True,max_num_seqs=1,
         max_model_len=256,max_num_batched_tokens=128,gpu_memory_utilization=.5,
         async_scheduling=False,enable_prefix_caching=False,kernel_config={'moe_backend':'triton'},seed=2430,
         speculative_config=dict(method='eagle3',model='models/eagle3-draft',num_speculative_tokens=2,
@@ -123,11 +151,11 @@ def evaluate(manifest_path,output):
         for mode in modes:
             llm.llm_engine.collective_rpc('set_residency_comparison_mode',args=(mode,))
             for warmup in manifest['prompts']:
-                request(llm,warmup['prompt'],SamplingParams(temperature=0,max_tokens=12,seed=2430,output_kind=RequestOutputKind.CUMULATIVE))
+                request(llm,warmup['prompt'],SamplingParams(temperature=0,max_tokens=manifest['warmup_tokens'],seed=2430,output_kind=RequestOutputKind.CUMULATIVE))
             for prompt in manifest['prompts']:
                 for state in manifest['cache_states']:
                     llm.llm_engine.collective_rpc('set_residency_comparison_mode',args=(mode,))
-                    params=SamplingParams(temperature=0,max_tokens=24,seed=2430,output_kind=RequestOutputKind.CUMULATIVE)
+                    params=SamplingParams(temperature=0,max_tokens=manifest['max_tokens'],seed=2430,output_kind=RequestOutputKind.CUMULATIVE)
                     if state=='warm':
                         request(llm,prompt['prompt'],params)
                         llm.llm_engine.collective_rpc('set_residency_comparison_mode',args=(mode,True))
@@ -135,6 +163,8 @@ def evaluate(manifest_path,output):
                     # Named RPC is outside the request latency clock; no CUDA
                     # timing fences are inserted inside decode iterations.
                     diagnostics=llm.llm_engine.collective_rpc('get_measurement_diagnostics')[0]
+                    if diagnostics['execution']['prefetch_budget']!=manifest['top_k']:
+                        raise RuntimeError('Worker budget/manifest mismatch')
                     audit_accounting(diagnostics['execution'],9437184)
                     spec=diagnostics['speculation']
                     acceptance=spec['accepted_tokens']/spec['verified_tokens'] if spec['verified_tokens'] else None
@@ -161,6 +191,7 @@ def evaluate(manifest_path,output):
     (output/'summary.json').write_text(json.dumps(dict(requests=len(records),token_mismatches=mismatches,
         cross_cache_token_mismatches=cross_cache,work_mismatches=work),indent=2)+'\n')
     if mismatches or cross_cache or work:raise RuntimeError('Output/work mismatch; inspect per-request records')
+    return llm
 
 
 if __name__=='__main__':

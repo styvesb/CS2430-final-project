@@ -1129,3 +1129,31 @@ transfer fences are preserved; isolated vLLM source requires no changes. See
 `PERFORMANCE_EVALUATION_PLAN.md` under Phase C1 for metric definitions, nesting,
 warm-cache cohort handling and bounded-history limitations. GPU validation and
 performance evaluation of this instrumentation remain pending approval.
+
+### Phase C2A — configurable speculative selection budget
+
+Set `VLLM_RESIDENCY_PREFETCH_BUDGET` **before worker/model construction**. The
+project's `CachedExecution` reads it once and accepts `0`, `2`, `4`, `6` or `8`;
+unset means `8`, preserving previous behavior. Invalid values raise an error.
+For example, export `VLLM_RESIDENCY_PREFETCH_BUDGET=4` in the environment of an
+otherwise supported CPU-backed runtime invocation. Guidance must still be enabled
+explicitly. Demand/observation modes select zero predicted experts regardless of
+the configured budget; switching back to guidance restores the configured value.
+`execution.prefetch_budget` and `execution.active_prefetch_budget` in diagnostics
+record the configured and active counts.
+
+This limits the existing per-layer predicted selection, not router top-k,
+mandatory expert execution or cache slots. Ranking remains per layer, with
+existing residency/ID tie breaks; lookahead remains four. Zero disables
+speculative admissions while retaining guided pass ownership and Ridge prediction.
+Every actual routed expert is still mandatory, including unions exceeding cache
+capacity through existing token grouping. There is no limit on mandatory loads.
+Selected experts may be reloaded after eviction, so K is not a strict per-pass
+transfer-count cap. Changes in cache residency can make total transfers and
+latency non-monotonic as K varies. Smaller K reduces protection/window candidates
+but does not reduce Ridge work or the initial full 128-expert ranking per layer.
+
+The frozen Phase B/C1 performance driver still declares K=8 and rejects a
+conflicting environment setting before model loading. A future budget experiment
+needs a separately approved explicit protocol; existing manifests/results are
+unchanged. No GPU tests were run for C2A.

@@ -278,3 +278,54 @@ in `tests/test_load_tracking.py`. Persistent log:
 `experiments/phaseC1_cpu_tests_final.log`. Whitespace checks passed. The existing
 CPU execution fixture retained identical outputs, 60 loads and 58 evictions
 under its 288-byte synthetic budget.
+
+## Phase C2A — prefetch budget interface (no GPU experiments)
+
+`VLLM_RESIDENCY_PREFETCH_BUDGET=0|2|4|6|8` configures the project runtime's
+per-layer speculative selection at worker construction; default is 8. See
+`RESIDENCY.md` for semantics. This is independent of mandatory router top-8 and
+the 72 MiB cache. The frozen Phase B/C1 protocol remains K=8 and explicitly rejects
+non-eight overrides, preventing silent configuration/provenance mismatches.
+An approved follow-up study must explicitly record its selected budget and keep
+all other controls fixed. No budget sweep or new manifest is added here.
+
+## Phase C2B — explicit versioned budget pilot sweep
+
+Protocols `budget-smoke-v1` and `budget-sweep-v1` preserve the frozen validation
+prompt, model limits, seed, thread limits, cache size, routing and EAGLE settings.
+They explicitly permit K=0/2/4/6/8 and guided mode only; pilot/baseline validation
+remains fixed at K=8. K=0 still computes Ridge and uses guided pass ownership.
+This controls those costs across K; it is not the earlier demand-only mode.
+
+CPU plan preparation creates separate `smoke.v1.json`, `k{K}.v1.json` files and
+a SHA-256 index, exclusively in a new directory. Every plan is validated before
+GPU loading. The smoke has a 12-token warmup and 12-token cold measured request
+at K=2. It must report active K=2, real predictions/admissions, all 48 target
+layers, bounded memory and balanced counters before any sweep request is run.
+
+The sweep uses ascending K order and one model load shared with the smoke. Budget
+changes occur only outside a pass: the named worker RPC sets the worker budget
+and its environment, while the parent environment matches each manifest. GPU
+slot pointers must remain fixed. Each K starts with a cold mode reset and the
+same 12-token warmup, followed by the original 24-token measured cold / primer /
+measured warm sequence. This is 20 sweep requests (10 measured), plus 2 smoke
+requests. Ridge stays loaded after smoke. Output tokens and acceptance work are
+checked across K and cache conditions; the smoke output must match their prefix.
+Any exception stops the process without automatic retry.
+
+```bash
+.venv/bin/python -m residency.budget_sweep --prepare \
+  --output-dir experiments/prefetch_budget_plans_v1
+OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 VECLIB_MAXIMUM_THREADS=4 \
+  .venv-residency/bin/python -m residency.budget_sweep --run-gpu \
+  --plan-dir experiments/prefetch_budget_plans_v1 \
+  --output-dir experiments/prefetch_budget_sweep_v1 \
+  > experiments/prefetch_budget_sweep_v1.log 2>&1
+```
+
+User approved this smoke and sweep. Estimate about 15 minutes, 80–95 GiB host
+RAM and 25–30 GiB GPU memory; no new downloads. Existing paths are never
+overwritten. All outputs are experimental artifacts. Ascending fixed order,
+one prompt and one sample per condition cannot support significance claims;
+cache-state pairs and K=0/K=8 comparisons must be presented separately. Percentage
+changes with a zero reference are undefined and must be reported as such.
