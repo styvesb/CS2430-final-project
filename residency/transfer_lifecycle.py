@@ -1,4 +1,6 @@
 """Metadata-only transfer lifetime contract; no CUDA or runtime activation."""
+from __future__ import annotations
+
 from collections import Counter
 from dataclasses import dataclass, field
 from enum import Enum
@@ -78,6 +80,7 @@ class _Slot:
     settled: bool = False
     event: Completion | None = None
     readers: dict = field(default_factory=dict)
+    predecessor: _Slot | None = None
 
 
 class TransferLifecycle:
@@ -103,7 +106,7 @@ class TransferLifecycle:
         if not isinstance(handle, LoadIdentity) or not 0 <= handle.slot < self.capacity:
             raise StaleLoad('Invalid load handle')
         slot = self._slots[handle.slot]
-        if slot.handle != handle:
+        if slot.handle is not handle:
             raise StaleLoad('Stale load generation/identity')
         return slot
 
@@ -138,6 +141,49 @@ class TransferLifecycle:
                 return handle
         raise WouldBlock('No physically reusable slot; poll/drain and retry')
 
+    def _records(self):
+        for slot in self._slots:
+            if slot.predecessor is not None:
+                yield slot.predecessor
+            yield slot
+
+    def reserve_ordered(self, key, origin, attribution, retiring, establish_dependencies):
+        """One successor per physical slot, ordered after established completions.
+
+        Caller supplies the same victim decision; this method never selects one.
+        The old handle becomes stale, but its writes/readers remain accounted.
+        """
+        self._live()
+        if (not isinstance(key, tuple) or len(key) != 2
+                or any(type(i) is not int or i < 0 for i in key)
+                or origin not in ('mandatory', 'speculative')
+                or not isinstance(attribution, Attribution)):
+            raise ValueError('Invalid expert, origin or attribution')
+        if key in self._resident:
+            self.counts['duplicate_admissions'] += 1
+            return self._resident[key]
+        old = self._slot(retiring)
+        if old.state != State.RETIRING:
+            raise LifecycleError('Ordered reuse requires logical eviction first')
+        if old.predecessor is not None:
+            raise WouldBlock('Only one retiring predecessor per slot is allowed')
+        if any(event is None for event in old.readers.values()):
+            raise WouldBlock('Reader completion must be established before reuse')
+        dependencies = list(old.readers.values())
+        if old.submitted and not old.settled:
+            dependencies.insert(0, old.event)
+        # Callback must establish all waits before any physical writes are allowed.
+        establish_dependencies(tuple(dependencies))
+        self._next_load += 1
+        handle = LoadIdentity(key, retiring.slot, old.generation+1, self._next_load,
+                              origin, attribution)
+        self._slots[retiring.slot] = _Slot(generation=handle.generation, handle=handle,
+            state=State.LOADING, predecessor=old)
+        self._resident[key] = handle
+        self.counts['reserved'] += 1
+        self.counts['ordered_replacements'] += 1
+        return handle
+
     @staticmethod
     def _validate_event(event):
         if not callable(getattr(event, 'query', None)) or not hasattr(event, 'error'):
@@ -160,16 +206,20 @@ class TransferLifecycle:
         self.counts['in_flight_hits' if self.state(handle) == State.LOADING else 'ready_hits'] += 1
         return handle
 
-    def acquire(self, handle):
+    def acquire(self, handle, *, establish_dependency=None):
         self._live()
         self.poll()
         slot = self._slot(handle)
-        if slot.state == State.LOADING:
+        if slot.state not in (State.LOADING, State.READY):
+            raise LifecycleError('Acquire requires READY or submitted LOADING')
+        if slot.state == State.LOADING and (not slot.submitted or establish_dependency is None):
             raise WouldBlock('Transfer not ready')
-        if slot.state != State.READY:
-            raise LifecycleError('Acquire requires READY')
-        if sum(len(s.readers) for s in self._slots) >= self.max_readers:
+        if sum(len(s.readers) for s in self._records()) >= self.max_readers:
             raise WouldBlock('Reader metadata bound reached')
+        if slot.state == State.LOADING:
+            # The backend establishes a GPU-side wait, not host completion.
+            establish_dependency(slot.event)
+            self.counts['dependency_acquisitions'] += 1
         self._next_reader += 1
         slot.readers[self._next_reader] = None
         self.counts['acquired'] += 1
@@ -195,30 +245,39 @@ class TransferLifecycle:
 
     def poll(self):
         for slot in self._slots:
-            if slot.state == State.EMPTY:
-                continue
-            if slot.submitted and not slot.settled and slot.event.query():
-                slot.settled = True
-                failed = slot.event.error is not None
-                self.counts['failed' if failed else 'completed'] += 1
-                slot.event = None
-                if failed and slot.state != State.RETIRING:
+            if slot.predecessor is not None:
+                self._poll_record(slot.predecessor)
+                if slot.predecessor.state == State.EMPTY:
+                    slot.predecessor = None
+            self._poll_record(slot)
+
+    def _poll_record(self, slot):
+        if slot.state == State.EMPTY:
+            return
+        if slot.submitted and not slot.settled and slot.event.query():
+            slot.settled = True
+            failed = slot.event.error is not None
+            self.counts['failed' if failed else 'completed'] += 1
+            slot.event = None
+            if failed:
+                if self._resident.get(slot.handle.key) is slot.handle:
                     self._resident.pop(slot.handle.key)
-                    slot.state = State.RETIRING
-                elif slot.state == State.LOADING:
-                    slot.state = State.READY
-            for reader, event in list(slot.readers.items()):
-                if event is not None and event.query():
-                    if event.error is not None:
-                        raise LifecycleError('Reader failure: safe completion requires backend recovery')
-                    del slot.readers[reader]
-                    self.counts['readers_completed'] += 1
-            if (slot.state == State.RETIRING and not slot.readers
-                    and (not slot.submitted or slot.settled)):
-                if not slot.submitted:
-                    self.counts['canceled_before_submit'] += 1
-                generation = slot.generation
-                slot.__dict__.update(_Slot(generation=generation).__dict__)
+                slot.state = State.RETIRING
+        # Even a spuriously early successor event cannot bypass old readers.
+        if slot.state == State.LOADING and slot.settled and slot.predecessor is None:
+            slot.state = State.READY
+        for reader, event in list(slot.readers.items()):
+            if event is not None and event.query():
+                if event.error is not None:
+                    raise LifecycleError('Reader failure: safe completion requires backend recovery')
+                del slot.readers[reader]
+                self.counts['readers_completed'] += 1
+        if (slot.state == State.RETIRING and not slot.readers and slot.predecessor is None
+                and (not slot.submitted or slot.settled)):
+            if not slot.submitted:
+                self.counts['canceled_before_submit'] += 1
+            generation = slot.generation
+            slot.__dict__.update(_Slot(generation=generation).__dict__)
 
     def reset(self, *, warm=False):
         return self._drain('warm' if warm else 'cold')
@@ -244,7 +303,7 @@ class TransferLifecycle:
         for slot in self._slots:
             if slot.state == State.LOADING and not slot.submitted:
                 self.evict(slot.handle)
-        if any((s.submitted and not s.settled) or s.readers for s in self._slots):
+        if any((s.submitted and not s.settled) or s.readers for s in self._records()):
             return False
         if operation in ('cold', 'abort', 'close'):
             for slot in self._slots:
@@ -255,12 +314,14 @@ class TransferLifecycle:
         return True
 
     def snapshot(self):
-        pending = sum(s.submitted and not s.settled for s in self._slots)
-        unsubmitted = sum(s.state == State.LOADING and not s.submitted for s in self._slots)
+        pending = sum(s.submitted and not s.settled for s in self._records())
+        unsubmitted = sum(s.state != State.EMPTY and not s.submitted for s in self._records())
         return dict(counts=dict(self.counts), pending=pending, unsubmitted=unsubmitted,
                     occupied=sum(s.state != State.EMPTY for s in self._slots),
-                    readers=sum(len(s.readers) for s in self._slots),
-                    states=[s.state.value for s in self._slots], closed=self.closed)
+                    readers=sum(len(s.readers) for s in self._records()),
+                    states=[s.state.value for s in self._slots], closed=self.closed,
+                    retained_predecessors=sum(s.predecessor is not None for s in self._slots),
+                    metadata_records=sum(s.state != State.EMPTY for s in self._records()))
 
     def load_synchronously(self, store, handle):
         event = ManualEvent()

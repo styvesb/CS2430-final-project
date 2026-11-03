@@ -1185,3 +1185,28 @@ For these weights, the pools are 72/144/288/576 MiB. Capacity protocols are
 Frozen pilot/budget manifests are unchanged. Larger capacities naturally allow
 larger token groups under the existing execution adapter; this is a capacity
 consequence, not a routing or grouping-policy change.
+
+### C4C — isolated asynchronous transfer backend validated
+
+The explicit `store.open_transfer_backend()` factory supports
+`VLLM_RESIDENCY_TRANSFER_MODE=sync|async`, default sync. This factory is **not called
+by live vLLM**; all existing loading/execution behavior stays synchronous. Async
+mode uses one dedicated stream, fixed expert buffers, borrowed pinned CPU sources,
+nonblocking copies and generation-bound ready/reader events. Bounded ordered
+reuse retains at most one retiring predecessor per physical slot; it waits on
+already-recorded readers before overwriting weights. No eviction-policy changes.
+
+Validation v4: **183 CPU tests, ten required GPU cases and one separate concurrency
+diagnostic passed** on L40S / torch 2.13.0+cu130. Both projections of eight real
+Qwen3 experts copied exactly into an eight-slot 72 MiB pool. The reader-lifetime
+case verified exact A/B values and GPU event ordering while submitting B before
+A's reader finished. A 36-reuse stress case and repeated teardown passed capacity,
+metadata, accounting and tensor-allocation checks. Results are preserved under
+`experiments/async_transfer_correctness_c4c_v4/`; previous failed and debugging
+artifacts remain unchanged.
+
+See [ASYNC_TRANSFER_DESIGN.md](docs/ASYNC_TRANSFER_DESIGN.md) for the interface,
+state machine, reproduction command, test-only conservative metadata deferral,
+synchronization boundaries and limitations. This proves isolated copy/lifetime
+correctness only. Live execution integration (C4D), full-model numerical
+equivalence and performance improvements are not established by these tests.

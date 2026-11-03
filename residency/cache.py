@@ -46,6 +46,11 @@ class TorchExpertStore:
                                          device=self.device) for shape, dtype in layout)
         self.device = self.buffers[0].device
 
+    def open_transfer_backend(self, mode=None, *, debug_trace=None):
+        """Explicit isolated API only; existing runtime load() stays synchronous."""
+        from .cuda_transfer import open_transfer_backend
+        return open_transfer_backend(self, mode, debug_trace=debug_trace)
+
     def synchronize(self):
         # Conservative device synchronization also fences a previous consumer
         # before a slot is reused, including callbacks using another stream.
@@ -54,6 +59,9 @@ class TorchExpertStore:
 
     @torch.no_grad()
     def load(self, key, slot):
+        backend = getattr(self, '_isolated_transfer_backend', None)
+        if backend is not None and backend.mode == 'async':
+            raise RuntimeError('Async store requires exclusive transfer-backend access')
         start = perf_counter_ns()
         self.synchronize()
         ready = perf_counter_ns()

@@ -1,0 +1,208 @@
+"""Isolated fixed-buffer transfer backend; never selected by live vLLM loading."""
+import os
+import threading
+from contextlib import contextmanager
+from time import perf_counter_ns
+
+from .transfer_lifecycle import LifecycleError, TransferLifecycle, WouldBlock
+
+
+def transfer_mode(mode=None):
+    mode = os.getenv('VLLM_RESIDENCY_TRANSFER_MODE', 'sync') if mode is None else mode
+    if mode not in ('sync', 'async'):
+        raise ValueError('VLLM_RESIDENCY_TRANSFER_MODE must be sync or async')
+    return mode
+
+
+def open_transfer_backend(store, mode=None, *, debug_trace=None):
+    """One exclusive backend per store. Environment is read only by this opt-in API."""
+    mode = transfer_mode(mode)
+    if getattr(store, '_isolated_transfer_backend', None) is not None:
+        raise LifecycleError('Store already has an isolated transfer backend')
+    backend = TransferBackend(store, mode, debug_trace=debug_trace)
+    store._isolated_transfer_backend = backend
+    return backend
+
+
+class _CudaCompletion:
+    error = None
+
+    def __init__(self, backend, handle):
+        import torch
+        self.backend, self.handle = backend, handle
+        self.event = backend._cuda(lambda: torch.cuda.Event(), 'event.construct')
+        self.recorded = False
+
+    def record(self, stream):
+        self.backend._cuda(lambda: self.event.record(stream), 'event.record_lazy_allocation')
+        self.recorded = True
+
+    def query(self):
+        return self.recorded and self.backend._cuda(self.event.query, 'event.query')
+
+
+class TransferBackend:
+    """Single CPU owner and one validated CUDA compute stream; no background worker.
+
+    Caller must use this API exclusively while attached and retain immutable CPU
+    weights. Access buffers only between acquire/release on the compute stream.
+    At most one retiring predecessor per slot; additional reuse gets WouldBlock.
+    """
+    def __init__(self, store, mode, *, debug_trace=None):
+        self.store, self.mode = store, mode
+        self.debug_trace = debug_trace  # Optional bounded diagnostic sink; disabled by default.
+        self.owner_thread = threading.get_ident()
+        self.poisoned = None
+        self.lifecycle = TransferLifecycle(store.capacity, max_readers=2*store.capacity)
+        self.compute_stream = self.transfer_stream = None
+        if mode == 'async':
+            import torch
+            if store.device.type != 'cuda' or len(store.buffers) != 2:
+                raise ValueError('Async backend requires two fixed CUDA expert buffers')
+            if torch.cuda.device_count() != 1 or any(b.dtype != torch.bfloat16 for b in store.buffers):
+                raise ValueError('Async backend supports one visible CUDA GPU and BF16 experts')
+            if any(not t.is_pinned() or t.device.type != 'cpu'
+                   or not t.is_contiguous() for ts in store.weights.values() for t in ts):
+                raise ValueError('Async sources must be contiguous pinned CPU tensors')
+            self.compute_stream = self._cuda(lambda: torch.cuda.current_stream(store.device), 'stream.current')
+            self.transfer_stream = self._cuda(lambda: torch.cuda.Stream(device=store.device), 'stream.create')
+            # Order allocation/initialization on the owner stream before side-stream writes.
+            self._cuda(lambda: self.transfer_stream.wait_stream(self.compute_stream), 'stream.initial_wait')
+
+    def _check(self):
+        if threading.get_ident() != self.owner_thread:
+            raise LifecycleError('Backend requires its creating CPU thread')
+        if self.poisoned is not None:
+            raise LifecycleError('CUDA backend poisoned; retain storage and terminate worker: '+self.poisoned)
+        if self.mode == 'async':
+            import torch
+            current = self._cuda(lambda: torch.cuda.current_stream(self.store.device), 'stream.current')
+            if current != self.compute_stream:
+                raise LifecycleError('Only the creating compute stream is supported')
+            if self._cuda(torch.cuda.is_current_stream_capturing, 'stream.capture_query'):
+                raise LifecycleError('CUDA graphs are unsupported')
+
+    def _traced(self, name, operation):
+        sink = self.debug_trace
+        if sink is None:
+            return operation()
+        start = perf_counter_ns()
+        sink(dict(operation=name, phase='start', timestamp_ns=start))
+        try:
+            return operation()
+        finally:
+            end = perf_counter_ns()
+            sink(dict(operation=name, phase='end', timestamp_ns=end, duration_ns=end-start))
+
+    @contextmanager
+    def _context(self, name, context):
+        self._traced(name+'.enter', context.__enter__)
+        try:
+            yield
+        finally:
+            self._traced(name+'.exit', lambda: context.__exit__(None, None, None))
+
+    def _cuda(self, operation, name='cuda.operation'):
+        try:
+            return self._traced(name, operation)
+        except Exception as error:
+            # Never advertise completion or discard ownership after uncertain CUDA work.
+            self.poisoned = str(error)
+            raise LifecycleError('CUDA operation failed; backend poisoned') from error
+
+    def poll(self):
+        self._check()
+        self.lifecycle.poll()
+        return self.lifecycle.snapshot()
+
+    def load(self, key, origin, attribution, *, victim=None, retiring=None):
+        return self._traced('backend.load', lambda: self._load(key, origin, attribution, victim=victim, retiring=retiring))
+
+    def _load(self, key, origin, attribution, *, victim=None, retiring=None):
+        self._traced('backend.check', self._check)
+        if key not in self.store.weights:
+            raise KeyError(key)
+        if retiring is not None:
+            if victim is not None or self.mode != 'async':
+                raise LifecycleError('Ordered reuse requires async mode and one explicit retiring handle')
+            def order(dependencies):
+                for completion in dependencies:
+                    if (not isinstance(completion, _CudaCompletion) or completion.backend is not self
+                            or completion.handle is not retiring or not completion.recorded):
+                        raise LifecycleError('Replacement dependency must be recorded for the retiring generation')
+                    self._cuda(lambda: self.transfer_stream.wait_event(completion.event),
+                               'transfer.wait_previous_reader_or_write')
+            handle = self._traced('lifecycle.reserve_ordered', lambda: self.lifecycle.reserve_ordered(
+                key, origin, attribution, retiring, order))
+        else:
+            handle = self._traced('lifecycle.reserve_poll', lambda: self.lifecycle.reserve(key, origin, attribution, victim=victim))
+        slot = self._traced('lifecycle.slot_lookup', lambda: self.lifecycle._slot(handle))
+        if slot.submitted:
+            return handle  # Duplicate requests join the exact original transfer.
+        if self.mode == 'sync':
+            self.lifecycle.load_synchronously(self.store, handle)
+            return handle
+        completion = _CudaCompletion(self, handle)
+        self._traced('lifecycle.submit', lambda: self.lifecycle.submit(handle, completion))
+        import torch
+        def enqueue():
+            context = self._traced('stream.context_construct', lambda: torch.cuda.stream(self.transfer_stream))
+            with self._context('stream.context', context), torch.no_grad():
+                for index, (destination, source) in enumerate(zip(self.store.buffers, self.store.weights[key])):
+                    target = self._traced(f'projection{index+1}.view', lambda: destination[handle.slot])
+                    self._traced(f'projection{index+1}.copy', lambda: self._copy_tensor(target, source))
+                completion.record(self.transfer_stream)  # after BOTH projections
+        self._cuda(enqueue)
+        return handle
+
+    @staticmethod
+    def _copy_tensor(destination, source):
+        destination.copy_(source, non_blocking=True)
+
+    def demand(self, key):
+        self._check()
+        return self.lifecycle.demand(key)
+
+    def acquire(self, handle):
+        self._check()
+        def dependency(completion):
+            if completion.handle is not handle or not completion.recorded:
+                raise LifecycleError('Unrecorded or mismatched transfer dependency')
+            self._cuda(lambda: self.compute_stream.wait_event(completion.event), 'compute.wait_ready')
+        return self.lifecycle.acquire(handle,
+            establish_dependency=dependency if self.mode == 'async' else None)
+
+    def release(self, handle, reader):
+        self._check()
+        slot = self.lifecycle._slot(handle)
+        if reader not in slot.readers or slot.readers[reader] is not None:
+            raise LifecycleError('Unknown or already released reader')
+        if self.mode == 'sync':
+            from .transfer_lifecycle import ManualEvent
+            self.store.synchronize()
+            event = ManualEvent()
+            event.complete()
+        else:
+            event = _CudaCompletion(self, handle)
+            event.record(self.compute_stream)
+        self.lifecycle.release(handle, reader, event)
+
+    def evict(self, handle):
+        self._check()
+        self.lifecycle.evict(handle)
+
+    def drain(self, operation='close'):
+        """Conservative boundary drain; no normal load/acquire/release host waits."""
+        self._check()
+        if operation not in ('close', 'abort', 'cold', 'warm', 'mode'):
+            raise ValueError('Unknown drain operation')
+        if self.mode == 'async':
+            self._cuda(self.transfer_stream.synchronize, 'transfer.synchronize')
+            self._cuda(self.compute_stream.synchronize, 'compute.synchronize')
+        if operation in ('warm', 'cold'):
+            done = self.lifecycle.reset(warm=operation == 'warm')
+        else:
+            done = getattr(self.lifecycle, {'mode': 'switch_mode'}.get(operation, operation))()
+        if not done:
+            raise WouldBlock('Drain needs owner to release outstanding acquisitions')
+        return self.lifecycle.snapshot()
