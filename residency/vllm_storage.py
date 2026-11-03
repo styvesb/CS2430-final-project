@@ -102,7 +102,8 @@ class CachedExecution:
 
     def diagnostics(self):
         transfer = self.cache.transfer_backend
-        return dict(transfer_mode=self.transfer_mode,
+        return dict(async_metrics=transfer.metrics.snapshot() if transfer and transfer.metrics else None,
+                    transfer_mode=self.transfer_mode,
                     async_lifecycle=transfer.lifecycle.snapshot() if transfer else None,
                     guided=self.guided, lifecycle=dict(self.lifecycle),
                     prefetch_budget=self.prefetch_budget,

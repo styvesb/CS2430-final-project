@@ -1,5 +1,6 @@
 """Post-routing eager execution boundary; no routing or acceptance decisions."""
 import torch
+from contextlib import nullcontext
 
 
 def execute_routed(scheduler, layer_id, hidden_states, topk_weights, topk_ids, kernel):
@@ -34,8 +35,12 @@ def execute_routed(scheduler, layer_id, hidden_states, topk_weights, topk_ids, k
             mapping = scheduler.ensure_experts(layer_id, sorted(needed))
             remapped = torch.tensor([[mapping[e] for e in row] for row in rows[start:end]],
                                     dtype=topk_ids.dtype, device=topk_ids.device)
-            output = kernel(hidden_states[start:end], scheduler.cache.store.buffers,
-                            topk_weights[start:end], remapped)
+            backend = scheduler.cache.transfer_backend
+            context = torch.profiler.record_function(f'vpr.MoE.layer{layer_id}') if (
+                backend is not None and getattr(backend,'profile_ranges',False)) else nullcontext()
+            with context:
+                output = kernel(hidden_states[start:end], scheduler.cache.store.buffers,
+                                topk_weights[start:end], remapped)
             # Copy in case callback returned a view into reusable scratch memory.
             outputs.append(output.clone())
             scheduler.release_experts()

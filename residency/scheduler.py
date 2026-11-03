@@ -83,6 +83,9 @@ class ResidencyScheduler:
         self.metrics['prediction_ranking_ns'] += perf_counter_ns()-start
         self.active, self.current = True, 0
         self.cache.tracker.begin_pass()
+        backend=self.cache.transfer_backend
+        if backend is not None and backend.metrics is not None:
+            backend.metrics.pass_boundary(self.cache.tracker.pass_id,'begin')
         self.prepared = False
         self._advance()
 
@@ -220,6 +223,9 @@ class ResidencyScheduler:
             raise RuntimeError("No active pass")
         if self.current != self.layers:
             raise RuntimeError("Incomplete pass; use abort_pass on failure")
+        backend=self.cache.transfer_backend
+        if backend is not None and backend.metrics is not None:
+            backend.metrics.pass_boundary(self.cache.tracker.pass_id,'end')
         self.abort_pass(completed=True)
 
     def abort_pass(self, *, completed=False):

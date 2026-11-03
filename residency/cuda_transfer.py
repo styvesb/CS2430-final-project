@@ -51,6 +51,7 @@ class TransferBackend:
     def __init__(self, store, mode, *, debug_trace=None):
         self.store, self.mode = store, mode
         self.debug_trace = debug_trace  # Optional bounded diagnostic sink; disabled by default.
+        self.metrics = None
         self.owner_thread = threading.get_ident()
         self.poisoned = None
         self.lifecycle = TransferLifecycle(store.capacity, max_readers=2*store.capacity)
@@ -68,6 +69,9 @@ class TransferBackend:
             self.transfer_stream = self._cuda(lambda: torch.cuda.Stream(device=store.device), 'stream.create')
             # Order allocation/initialization on the owner stream before side-stream writes.
             self._cuda(lambda: self.transfer_stream.wait_stream(self.compute_stream), 'stream.initial_wait')
+            if os.getenv('VLLM_RESIDENCY_ASYNC_METRICS','0') == '1':
+                from .async_metrics import AsyncMetrics
+                self.metrics = AsyncMetrics(self)
 
     def _check(self):
         if threading.get_ident() != self.owner_thread:
@@ -83,16 +87,23 @@ class TransferBackend:
                 raise LifecycleError('CUDA graphs are unsupported')
 
     def _traced(self, name, operation):
+        if getattr(self,'profile_ranges',False) and (name.startswith('load') or name=='backend.load'):
+            import torch
+            original=operation
+            def operation():
+                with torch.profiler.record_function('vpr.'+name):return original()
         sink = self.debug_trace
-        if sink is None:
+        if sink is None and self.metrics is None:
             return operation()
         start = perf_counter_ns()
-        sink(dict(operation=name, phase='start', timestamp_ns=start))
+        if sink is not None:sink(dict(operation=name, phase='start', timestamp_ns=start))
         try:
             return operation()
         finally:
             end = perf_counter_ns()
-            sink(dict(operation=name, phase='end', timestamp_ns=end, duration_ns=end-start))
+            event=dict(operation=name, phase='end', timestamp_ns=end, duration_ns=end-start)
+            if sink is not None:sink(event)
+            if self.metrics is not None:self.metrics.host(event)
 
     @contextmanager
     def _context(self, name, context):
@@ -104,8 +115,12 @@ class TransferBackend:
 
     def _cuda(self, operation, name='cuda.operation'):
         try:
-            return self._traced(name, operation)
+            start=self.metrics.before_wait() if self.metrics is not None and name=='compute.wait_ready' else None
+            result=self._traced(name, operation)
+            if self.metrics is not None and name=='compute.wait_ready':self.metrics.after_wait(start)
+            return result
         except Exception as error:
+            if self.metrics is not None and self.poisoned is None:self.metrics.counts['cuda_failures']+=1
             # Never advertise completion or discard ownership after uncertain CUDA work.
             self.poisoned = str(error)
             raise LifecycleError('CUDA operation failed; backend poisoned') from error
@@ -122,6 +137,7 @@ class TransferBackend:
         self._traced('backend.check', self._check)
         if key not in self.store.weights:
             raise KeyError(key)
+        observation=self.metrics.start() if self.metrics is not None else None
         if retiring is not None:
             if victim is not None or self.mode != 'async':
                 raise LifecycleError('Ordered reuse requires async mode and one explicit retiring handle')
@@ -144,14 +160,18 @@ class TransferBackend:
             return handle
         completion = _CudaCompletion(self, handle)
         self._traced('lifecycle.submit', lambda: self.lifecycle.submit(handle, completion))
+        if self.metrics is not None:self.metrics.submitted(handle,observation)
         import torch
         def enqueue():
             context = self._traced('stream.context_construct', lambda: torch.cuda.stream(self.transfer_stream))
             with self._context('stream.context', context), torch.no_grad():
+                if self.metrics is not None:self.metrics.mark('copy_begin')
                 for index, (destination, source) in enumerate(zip(self.store.buffers, self.store.weights[key])):
                     target = self._traced(f'projection{index+1}.view', lambda: destination[handle.slot])
-                    self._traced(f'projection{index+1}.copy', lambda: self._copy_tensor(target, source))
+                    self._traced(f'load{handle.load_id}.{handle.origin}.projection{index+1}.copy', lambda: self._copy_tensor(target, source))
+                if self.metrics is not None:self.metrics.mark('copy_end')
                 completion.record(self.transfer_stream)  # after BOTH projections
+                if self.metrics is not None:self.metrics.end(completion)
         self._cuda(enqueue)
         return handle
 
@@ -161,7 +181,11 @@ class TransferBackend:
 
     def demand(self, key):
         self._check()
-        return self.lifecycle.demand(key)
+        handle=self.lifecycle.demand(key)
+        if self.metrics is not None:
+            from .transfer_lifecycle import State
+            self.metrics.demand(handle,self.lifecycle.state(handle)==State.READY)
+        return handle
 
     def acquire(self, handle):
         self._check()
@@ -190,6 +214,7 @@ class TransferBackend:
     def evict(self, handle, *, reap=True):
         self._check()
         self.lifecycle.evict(handle, reap=reap)
+        if self.metrics is not None:self.metrics.evict(handle)
 
     def make_reusable(self, handle, *, speculative=False):
         """Keep the selected victim; only bound-related predecessor work may wait."""
@@ -220,6 +245,10 @@ class TransferBackend:
         if self.mode == 'async':
             self._cuda(self.transfer_stream.synchronize, 'transfer.synchronize')
             self._cuda(self.compute_stream.synchronize, 'compute.synchronize')
+        if self.metrics is not None:
+            if operation in ('cold','abort','close'):
+                for handle in self.lifecycle.resident.values():self.metrics.evict(handle)
+            self.metrics.collect()
         if operation in ('warm', 'cold'):
             done = self.lifecycle.reset(warm=operation == 'warm')
         else:
