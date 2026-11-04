@@ -82,6 +82,11 @@ class OracleTrace:
                     raise ValueError('Reused or stale source trace')
                 source_sequences[key] = source['sequence']
                 source_starts[key] = info['target_start']
+        self.future_index = None
+        if mode == 'replay':
+            from .belady import eviction_policy, FutureAccessIndex
+            if eviction_policy() == 'belady':
+                self.future_index = FutureAccessIndex.from_records(self.records)
 
     def begin(self, identity, tokens, positions):
         start = perf_counter_ns()

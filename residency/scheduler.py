@@ -36,12 +36,15 @@ def measured_component(name):
 
 
 class ResidencyScheduler:
-    def __init__(self, cache, *, layers=48, experts=128, lookahead=4, predicted_per_layer=8):
+    def __init__(self, cache, *, layers=48, experts=128, lookahead=4, predicted_per_layer=8, eviction_policy='default'):
         if layers < 1 or experts < 1 or lookahead < 1 or not 0 <= predicted_per_layer <= experts:
             raise ValueError("Invalid scheduler dimensions/window")
         expected = {(l, e) for l in range(layers) for e in range(experts)}
         if set(cache.store.weights) != expected:
             raise ValueError("CPU store must contain every layer/expert")
+        if eviction_policy not in ('default', 'belady'):
+            raise ValueError('Unknown eviction policy')
+        self.eviction_policy = eviction_policy
         self.cache = cache
         self.layers, self.experts = layers, experts
         self.lookahead, self.predicted_per_layer = lookahead, predicted_per_layer
@@ -56,7 +59,9 @@ class ResidencyScheduler:
                             victim_selection_calls=0, victim_candidates_examined=0,
                             advance_calls=0, candidates_examined=0,
                             skipped_resident=0, skipped_no_victim=0,
-                            skipped_lower_value=0, demand_ready_wait_ns=0)
+                            skipped_lower_value=0, demand_ready_wait_ns=0,
+                            belady_lookup_ns=0, belady_lookup_calls=0,
+                            belady_candidates_examined=0, belady_fallback_calls=0)
         self.protected = set()
         self.locked = set()
         self.used = set()
@@ -109,6 +114,21 @@ class ResidencyScheduler:
         if not candidates:
             return None
         self.metrics['victim_candidates_examined'] += len(candidates)
+        if self.eviction_policy == 'belady':
+            trace = getattr(self, 'oracle_trace', None)
+            if trace is not None and trace.mode == 'replay' and trace.active is not None:
+                index = getattr(trace, 'future_index', None)
+                if index is None:
+                    raise RuntimeError('Belady requires a preloaded future-access index')
+                start = perf_counter_ns()
+                try:
+                    self.metrics['belady_lookup_calls'] += 1
+                    self.metrics['belady_candidates_examined'] += len(candidates)
+                    return index.victim(candidates, trace.cursor*self.layers+self.current,
+                                        self.cache.recency)
+                finally:
+                    self.metrics['belady_lookup_ns'] += perf_counter_ns()-start
+            self.metrics['belady_fallback_calls'] += 1
         return min(candidates, key=lambda k: (
             k in self.protected, self._value(k), self.cache.recency[k], k))
 

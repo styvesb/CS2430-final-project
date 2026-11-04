@@ -1269,3 +1269,13 @@ and actual expert IDs at each layer; invalid replay fails explicitly. 205 CPU te
 startup or GPU benchmarking was performed. See [ORACLE_K8.md](docs/ORACLE_K8.md)
 for flags, trace format, reset semantics, overhead metrics and the O3 validation
 gate. Existing C4F artifacts and protocols remain unchanged.
+
+### O4 — opt-in Belady-style eviction (CPU validation only)
+
+`VLLM_RESIDENCY_EVICTION_POLICY=belady` uses the preloaded Oracle-K8 future-access
+index to choose farthest-next-use legal victims. Default eviction, K8 ranking,
+four-layer lookahead, prefetch opportunities and the async transfer/reader
+lifecycle are preserved. The live experimental scope is 64 slots and one validated
+request trace; unsupported passes use default eviction. All 221 CPU tests passed.
+No GPU experiment or latency improvement is claimed. See [ORACLE_BELADY.md](docs/ORACLE_BELADY.md) for
+candidate rules, finite-trace limitations, lookup metrics and validation status.

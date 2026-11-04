@@ -34,11 +34,16 @@ class CachedExecution:
             raise ValueError('Execution requires contiguous layers starting at zero')
         if self.store.capacity < 8:
             raise ValueError('Cache must hold at least eight experts')
+        from .belady import eviction_policy
+        policy = eviction_policy()
+        if policy == 'belady' and (self.store.capacity != 64 or len(layers) != 48):
+            raise ValueError('Live Belady requires the validated 64-slot, 48-layer configuration')
         from .cuda_transfer import transfer_mode
         self.transfer_mode = transfer_mode()
         backend = self.store.open_transfer_backend('async') if self.transfer_mode == 'async' else None
         self.cache = ExpertCache(self.store, transfer_backend=backend)
-        self.scheduler = ResidencyScheduler(self.cache, layers=len(layers), predicted_per_layer=0)
+        self.scheduler = ResidencyScheduler(self.cache, layers=len(layers),
+            predicted_per_layer=0, eviction_policy=policy)
         from .oracle import configured_trace
         self.oracle_trace = configured_trace()
         self.scheduler.oracle_trace = self.oracle_trace
@@ -54,6 +59,8 @@ class CachedExecution:
             raise ValueError('VLLM_RESIDENCY_PREFETCH_BUDGET must be 0, 2, 4, 6 or 8') from None
         if self.prefetch_budget not in (0, 2, 4, 6, 8):
             raise ValueError('VLLM_RESIDENCY_PREFETCH_BUDGET must be 0, 2, 4, 6 or 8')
+        if policy == 'belady' and self.prefetch_budget != 8:
+            raise ValueError('Live Belady requires the unchanged K=8 budget')
         flag = os.getenv('VLLM_RESIDENCY_GUIDED', '0')
         if flag not in ('0','1'):
             raise ValueError('VLLM_RESIDENCY_GUIDED must be 0 or 1')
@@ -111,6 +118,7 @@ class CachedExecution:
                     async_metrics=transfer.metrics.snapshot() if transfer and transfer.metrics else None,
                     transfer_mode=self.transfer_mode,
                     async_lifecycle=transfer.lifecycle.snapshot() if transfer else None,
+                    eviction_policy=self.scheduler.eviction_policy,
                     guided=self.guided, lifecycle=dict(self.lifecycle),
                     prefetch_budget=self.prefetch_budget,
                     active_prefetch_budget=self.scheduler.predicted_per_layer,
