@@ -130,7 +130,18 @@ def audit_saved(root):
         benchmark_run=False, note='Original harness failure preserved; saved routing matches and corrected gate passed')
 
 
-def run(root):
+def benchmark_source(root):
+    """CPU-only preflight; reuse validated evidence and never open a recorder."""
+    audit_saved(root)
+    reference = json.loads((root/'requests.jsonl').read_text().splitlines()[0])
+    path = (root/'reference_trace.jsonl').resolve()
+    return reference, oracle_expectations(reference, path), str(path)
+
+
+def run(root, benchmark_only=False):
+    saved = benchmark_source(root) if benchmark_only else None
+    if benchmark_only:
+        root = root/'latency_v1'
     root.mkdir(parents=True, exist_ok=False)
     frozen = c4f_plan(Path('experiments/async_comparison_c4f_v1'))
     base = frozen['base']
@@ -141,6 +152,7 @@ def run(root):
     manifest = dict(protocol='oracle-o3-v1', frozen_c4f=frozen, orders=ORDERS,
         measured_per_mode=5, warm_cache='cold 24-token same-policy primer then drained retained cache',
         profiler=False, async_metrics=False, provenance=provenance,
+        benchmark_only=benchmark_only, reference_trace=saved[2] if saved else None,
         note='Oracle lookup/ranking and layer comparisons included; recording excluded from measurements')
     (root/'manifest.json').write_text(json.dumps(manifest,indent=2)+'\n')
     for key in ('OPENBLAS_NUM_THREADS','OMP_NUM_THREADS','VECLIB_MAXIMUM_THREADS'):
@@ -163,10 +175,10 @@ def run(root):
                 num_speculative_tokens=2,enable_adaptive_verification=False),
             worker_extension_cls='residency.oracle_benchmark.OracleWorker')
         pointers = None
-        reference = None
-        expected = None
+        reference = saved[0] if saved else None
+        expected = saved[1] if saved else None
         rows = []
-        path = str((root/'reference_trace.jsonl').resolve())
+        path = saved[2] if saved else str((root/'reference_trace.jsonl').resolve())
         def reset(mode, warm=False):
             nonlocal pointers
             state = llm.llm_engine.collective_rpc('set_oracle_mode',args=(mode,path,warm))[0]
@@ -189,18 +201,31 @@ def run(root):
             if tokens == 24:
                 validate(row,reference)
                 if mode == 'oracle':check_oracle(row,start['oracle'],expected)
+                elif mode == 'ridge':
+                    e = row['diagnostics']['measurement']['execution']
+                    prediction = row['diagnostics']['measurement']['prediction']
+                    assert e['lifecycle']['guided_passes'] == expected['supported']
+                    assert e['fallback_reasons'] == expected['fallbacks']
+                    assert prediction['stats']['matching_verifications'] == expected['supported']
+                    assert prediction['artifact_load_count'] == 1 and not prediction['pending']
+                else:
+                    assert row['diagnostics']['measurement']['execution']['scheduler']['speculative_loads'] == 0
             rows.append(row)
             print(mode,kind,repeat,round(timing['request_latency_ms'],3),'ms',flush=True)
             return row
-        reference = execute('record','correctness_reference',-1,reset('record'))
-        expected = oracle_expectations(reference,path)
-        replay = execute('oracle','correctness_replay',-1,reset('oracle'))
-        assert work(reference) == work(replay) and reference['token_ids'] == replay['token_ids']
-        (root/'correctness.json').write_text(json.dumps(dict(passed=True,
-            tokens=reference['token_ids'],speculation=work(reference),startups=1,
-            expected=expected,
-            recorded_passes=reference['diagnostics']['measurement']['execution']['oracle']['cursor'],
-            replay=replay['diagnostics']['measurement']['execution']['oracle']),indent=2)+'\n')
+        if benchmark_only:
+            # Preload once at a drained boundary; no reference/replay request.
+            reset('oracle')
+        else:
+            reference = execute('record','correctness_reference',-1,reset('record'))
+            expected = oracle_expectations(reference,path)
+            replay = execute('oracle','correctness_replay',-1,reset('oracle'))
+            assert work(reference) == work(replay) and reference['token_ids'] == replay['token_ids']
+            (root/'correctness.json').write_text(json.dumps(dict(passed=True,
+                tokens=reference['token_ids'],speculation=work(reference),startups=1,
+                expected=expected,
+                recorded_passes=reference['diagnostics']['measurement']['execution']['oracle']['cursor'],
+                replay=replay['diagnostics']['measurement']['execution']['oracle']),indent=2)+'\n')
         # Ridge artifact is loaded once by drained configuration; warm its projection.
         execute('ridge','warmup',-1,reset('ridge'),12)
         for repeat,order in enumerate(ORDERS):
@@ -224,8 +249,9 @@ if __name__ == '__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output-dir',type=Path,required=True)
     parser.add_argument('--audit-existing',action='store_true')
+    parser.add_argument('--benchmark-only',action='store_true')
     args=parser.parse_args()
     if args.audit_existing:
         print(json.dumps(audit_saved(args.output_dir),indent=2))
     else:
-        run(args.output_dir)
+        run(args.output_dir, benchmark_only=args.benchmark_only)

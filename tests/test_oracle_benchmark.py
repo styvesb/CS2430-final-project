@@ -3,7 +3,8 @@ from pathlib import Path
 import tempfile
 import unittest
 from copy import deepcopy
-from residency.oracle_benchmark import ORDERS, MODES, summarize, check_oracle, oracle_expectations
+from unittest.mock import patch
+from residency.oracle_benchmark import ORDERS, MODES, summarize, check_oracle, oracle_expectations, benchmark_source
 from residency.oracle import OracleTrace
 
 
@@ -31,6 +32,22 @@ class OracleBenchmarkTests(unittest.TestCase):
         self.assertEqual(result['oracle']['latency_ms'],[100,101,102,103,104])
         self.assertEqual(result['demand']['median_ms'],102)
         with self.assertRaises(AssertionError):summarize(rows[:-1])
+
+    def test_benchmark_preflight_reuses_saved_reference_without_writing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);reference={'kind':'correctness_reference'}
+            original=json.dumps(reference)+'\n'+json.dumps({'kind':'correctness_replay'})+'\n'
+            (root/'requests.jsonl').write_text(original)
+            with patch('residency.oracle_benchmark.audit_saved') as audit, patch(
+                    'residency.oracle_benchmark.oracle_expectations',return_value={'supported':15}) as expect:
+                actual,expected,path=benchmark_source(root)
+            audit.assert_called_once_with(root)
+            self.assertEqual(actual,reference)
+            self.assertEqual(expected,{'supported':15})
+            self.assertEqual(Path(path),root/'reference_trace.jsonl')
+            self.assertEqual((root/'requests.jsonl').read_text(),original)
+            with patch('residency.oracle_benchmark.audit_saved',side_effect=AssertionError('Invalid evidence')):
+                with self.assertRaises(AssertionError):benchmark_source(root)
 
     def test_15_supported_of_16_total_and_prefill_fallback(self):
         row,start,expected=fixture()
