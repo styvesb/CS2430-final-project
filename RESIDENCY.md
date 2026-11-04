@@ -1243,3 +1243,17 @@ with 60.258 ms speculative-DMA overlap with other GPU model kernels in guidance.
 No speedup is claimed. See [C4E_REPORT.md](docs/C4E_REPORT.md) for per-case results,
 FIFO observations, timing semantics, missing measurements and C4F recommendations.
 Metrics default off; no scheduler optimization or C4F implementation was added.
+
+### C4F — four-way warm-request benchmark
+
+Two startups and 44 requests completed with 20 measured warm repetitions (five
+per configuration), 64 slots, K=8 and the frozen validation prompt. All tokens,
+speculation counts, accounting, buffer pointers and drained lifecycle checks
+passed; 195 CPU tests passed. Median latency: sync demand 12.669 s, async demand
+11.676 s, sync guided 13.483 s, async guided 11.692 s. Guided async did not beat
+async demand on this prompt (+0.133%). No statistical significance or FIFO
+causality is claimed. Heavy async timing/queue instrumentation was disabled;
+missing queue metrics are documented rather than inferred. Results are preserved
+in `experiments/async_comparison_c4f_v1/`; see [C4F_REPORT.md](docs/C4F_REPORT.md)
+for protocol, individual measurements, limitations and reproduction. No policy
+optimization or C4G work was implemented.
