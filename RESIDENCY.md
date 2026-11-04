@@ -1279,3 +1279,16 @@ lifecycle are preserved. The live experimental scope is 64 slots and one validat
 request trace; unsupported passes use default eviction. All 221 CPU tests passed.
 No GPU experiment or latency improvement is claimed. See [ORACLE_BELADY.md](docs/ORACLE_BELADY.md) for
 candidate rules, finite-trace limitations, lookup metrics and validation status.
+
+### O4 — real-model Belady correctness and conditional benchmark
+
+One startup completed the audited correctness request and 15 warm measurements.
+All output, acceptance, routing, victim legality, capacity, accounting and cleanup
+checks passed; 223 CPU tests passed. Median async latency: demand/default 11.657 s,
+Oracle-K8/default 11.068 s, Oracle-K8/Belady 11.030 s. Belady reduced total loads
+by 101 (-0.714%) and median latency by 0.339% versus default Oracle-K8 on this
+prompt. Its 241.598 ms lookup bracket is nested in total victim selection, whose
+median increased by 41.745 ms. This is a modest single-prompt observation, not a
+global optimality/significance claim. See [ORACLE_BELADY_REPORT.md](docs/ORACLE_BELADY_REPORT.md).
+No predictor, scheduler policy implementation or transfer backend changed during
+validation; only drained benchmark policy switching and correctness checks were added.

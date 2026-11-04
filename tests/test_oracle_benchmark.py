@@ -3,8 +3,8 @@ from pathlib import Path
 import tempfile
 import unittest
 from copy import deepcopy
-from unittest.mock import patch
-from residency.oracle_benchmark import ORDERS, MODES, summarize, check_oracle, oracle_expectations, benchmark_source
+from unittest.mock import patch, Mock
+from residency.oracle_benchmark import ORDERS, MODES, summarize, check_oracle, oracle_expectations, benchmark_source, OracleWorker
 from residency.oracle import OracleTrace
 
 
@@ -48,6 +48,57 @@ class OracleBenchmarkTests(unittest.TestCase):
             self.assertEqual((root/'requests.jsonl').read_text(),original)
             with patch('residency.oracle_benchmark.audit_saved',side_effect=AssertionError('Invalid evidence')):
                 with self.assertRaises(AssertionError):benchmark_source(root)
+
+    def test_drained_policy_switch_reuses_index_and_rejects_active_pass(self):
+        from types import SimpleNamespace
+        from pathlib import Path
+        scheduler=SimpleNamespace(active=False,lookahead=4,eviction_policy='default',oracle_trace=None)
+        execution=SimpleNamespace(scheduler=scheduler,cache=SimpleNamespace(drain_transfers=Mock(),capacity=64),
+            oracle_trace=None,prefetch_budget=8,transfer_mode='async')
+        worker=SimpleNamespace(model_runner=SimpleNamespace(get_model=lambda:SimpleNamespace(
+            _residency_execution=execution),_proposal_tracker=Mock()),
+            set_residency_comparison_mode=Mock(return_value={}),benchmark_snapshot=Mock(return_value={}))
+        trace=SimpleNamespace(path=Path('/trace'),active=None,future_index=None,records=[],reset=Mock(),
+            diagnostics=lambda:{'cursor':0})
+        with patch('residency.oracle.OracleTrace',return_value=trace) as load, patch(
+                'residency.belady.FutureAccessIndex.from_records',return_value=object()), patch.dict('os.environ',{},clear=True):
+            OracleWorker.set_oracle_mode(worker,'belady','/trace')
+            self.assertEqual(scheduler.eviction_policy,'belady')
+            self.assertIsNotNone(trace.future_index)
+            OracleWorker.set_oracle_mode(worker,'oracle','/trace',True)
+            self.assertEqual(scheduler.eviction_policy,'default')
+            load.assert_called_once();self.assertEqual(trace.reset.call_count,2)
+            scheduler.active=True
+            with self.assertRaises(AssertionError):OracleWorker.set_oracle_mode(worker,'belady','/trace')
+            self.assertEqual(scheduler.eviction_policy,'default')
+            self.assertEqual(execution.cache.drain_transfers.call_count,2)
+
+    def test_correctness_only_victim_audit_checks_belady_and_default_fallback(self):
+        from types import SimpleNamespace
+        import torch
+        from residency.cache import TorchExpertStore, ExpertCache
+        from residency.scheduler import ResidencyScheduler
+        from residency.belady import FutureAccessIndex
+        store=TorchExpertStore({(0,e):(torch.tensor([float(e)]),) for e in range(3)},8,device='cpu')
+        cache=ExpertCache(store)
+        cache.admit((0,0));cache.admit((0,1))
+        scheduler=ResidencyScheduler(cache,layers=1,experts=3,predicted_per_layer=1,eviction_policy='belady')
+        scheduler.current=0;scheduler.selected=set();scheduler.scores=None
+        scheduler.oracle_trace=SimpleNamespace(active={},cursor=0,
+            future_index=FutureAccessIndex([[(0,0)],[(0,1)]]),mode='replay')
+        worker=SimpleNamespace(model_runner=SimpleNamespace(get_model=lambda:SimpleNamespace(
+            _residency_execution=SimpleNamespace(scheduler=scheduler))))
+        OracleWorker.set_belady_audit(worker,True)
+        self.assertEqual(scheduler._victim(mandatory=True),(0,1))
+        scheduler.oracle_trace.active=None
+        self.assertEqual(scheduler._victim(mandatory=True),(0,0))
+        audit=OracleWorker.set_belady_audit(worker,False)
+        self.assertEqual(audit['belady_checks'],1);self.assertEqual(audit['fallback_checks'],1)
+        self.assertEqual(audit['passes'],[0]);self.assertFalse(hasattr(worker,'_victim_before_audit'))
+        scheduler._victim=lambda **kwargs:(0,99)
+        OracleWorker.set_belady_audit(worker,True)
+        with self.assertRaises(AssertionError):scheduler._victim(mandatory=True)
+        OracleWorker.set_belady_audit(worker,False)
 
     def test_15_supported_of_16_total_and_prefill_fallback(self):
         row,start,expected=fixture()

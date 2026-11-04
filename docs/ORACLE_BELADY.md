@@ -14,8 +14,9 @@ No new prefetch opportunities or admission callbacks were introduced.
 Belady activates only inside a validated, active oracle replay pass. Prefill,
 unsupported verification, recording, demand-only and Ridge execution use the
 original victim policy. An active oracle pass without its preloaded future index
-raises instead of silently pretending to use Belady. Policy is configured at
-construction; no live policy-switch RPC was introduced.
+raises instead of silently pretending to use Belady. Ordinary runtime policy is configured at construction. The later correctness/
+benchmark harness can switch policies at an explicitly drained, inactive request
+boundary; active-pass switching is rejected. See the live report below.
 
 ## Next-use model
 
@@ -94,3 +95,10 @@ accounting and unchanged scheduling opportunities versus the default policy.
 Real GPU correctness and
 latency comparison remain separate approval-gated work; no O4 GPU run is implied
 by the earlier O3 results.
+
+## Subsequent real-model validation
+
+One-startup correctness and conditional five-repetition comparison passed, with
+223 CPU tests. See [ORACLE_BELADY_REPORT.md](ORACLE_BELADY_REPORT.md) for audited
+victim legality, fallback behavior, latency/load results and limitations. No async
+backend changes were required. The CPU-checkpoint description above is historical.

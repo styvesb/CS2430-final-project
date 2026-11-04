@@ -18,25 +18,31 @@ ORDERS = [list(MODES[i % 3:] + MODES[:i % 3]) if i < 3 else
 
 class OracleWorker(BenchmarkWorker):
     def set_oracle_mode(self, mode, path, preserve_cache=False):
-        if mode not in (*MODES, 'record'):
+        if mode not in (*MODES, 'record', 'belady'):
             raise ValueError(mode)
         e = self.model_runner.get_model()._residency_execution
         assert not e.scheduler.active
         e.cache.drain_transfers()
         assert e.oracle_trace is None or e.oracle_trace.active is None
+        policy = 'belady' if mode == 'belady' else 'default'
+        e.scheduler.eviction_policy = policy
+        os.environ['VLLM_RESIDENCY_EVICTION_POLICY'] = policy
         os.environ.pop('VLLM_RESIDENCY_ORACLE_RECORD', None)
         os.environ.pop('VLLM_RESIDENCY_ORACLE_REPLAY', None)
         e.oracle_trace = e.scheduler.oracle_trace = None
         setup = self.set_residency_comparison_mode(
-            'guided' if mode in ('ridge', 'oracle') else 'demand', preserve_cache)
+            'guided' if mode in ('ridge', 'oracle', 'belady') else 'demand', preserve_cache)
         from .oracle import OracleTrace
         if mode == 'record':
             os.environ['VLLM_RESIDENCY_ORACLE_RECORD'] = path
             trace = OracleTrace(path, 'record')
-        elif mode == 'oracle':
+        elif mode in ('oracle', 'belady'):
             if not hasattr(self, '_preloaded_oracle'):
                 self._preloaded_oracle = OracleTrace(path, 'replay')
             trace = self._preloaded_oracle
+            if mode == 'belady' and trace.future_index is None:
+                from .belady import FutureAccessIndex
+                trace.future_index = FutureAccessIndex.from_records(trace.records)
             assert str(trace.path) == path
             trace.reset()
             os.environ['VLLM_RESIDENCY_ORACLE_REPLAY'] = path
@@ -52,9 +58,52 @@ class OracleWorker(BenchmarkWorker):
                     oracle=trace.diagnostics() if trace else None)
 
 
-def summarize(rows):
+    def set_belady_audit(self, enabled):
+        """Untimed correctness-only checking; removed before benchmark requests."""
+        scheduler = self.model_runner.get_model()._residency_execution.scheduler
+        assert not scheduler.active
+        if not enabled:
+            scheduler._victim = self._victim_before_audit
+            result = dict(self._belady_audit)
+            result['passes'] = sorted(result['passes'])
+            del self._victim_before_audit
+            return result
+        assert not hasattr(self, '_victim_before_audit')
+        original = scheduler._victim
+        self._victim_before_audit = original
+        counts = dict(legal_checks=0, belady_checks=0, fallback_checks=0,
+                      passes=set(), min_epoch=None, max_epoch=None)
+        self._belady_audit = counts
+        def checked(*, mandatory):
+            candidates = set(scheduler.cache.resident) - scheduler.locked
+            if not mandatory:
+                candidates -= scheduler.protected
+            result = original(mandatory=mandatory)
+            if not candidates:
+                assert result is None
+                return result
+            assert result in candidates
+            counts['legal_checks'] += 1
+            trace = getattr(scheduler, 'oracle_trace', None)
+            if scheduler.eviction_policy == 'belady' and trace is not None and trace.active is not None:
+                epoch = trace.cursor*scheduler.layers+scheduler.current
+                assert result == trace.future_index.victim(candidates,epoch,scheduler.cache.recency)
+                counts['belady_checks'] += 1
+                counts['passes'].add(trace.cursor)
+                counts['min_epoch'] = epoch if counts['min_epoch'] is None else min(epoch,counts['min_epoch'])
+                counts['max_epoch'] = epoch if counts['max_epoch'] is None else max(epoch,counts['max_epoch'])
+            else:
+                assert result == min(candidates,key=lambda k:(
+                    k in scheduler.protected,scheduler._value(k),scheduler.cache.recency[k],k))
+                counts['fallback_checks'] += 1
+            return result
+        scheduler._victim = checked
+        return dict(enabled=True)
+
+
+def summarize(rows, modes=MODES):
     groups = {}
-    for mode in MODES:
+    for mode in modes:
         selected = [r for r in rows if r['kind'] == 'measured' and r['mode'] == mode]
         assert len(selected) == 5
         values = [r['timing']['request_latency_ms'] for r in selected]
@@ -138,8 +187,12 @@ def benchmark_source(root):
     return reference, oracle_expectations(reference, path), str(path)
 
 
-def run(root, benchmark_only=False):
-    saved = benchmark_source(root) if benchmark_only else None
+def run(root, benchmark_only=False, belady_comparison=False):
+    source = Path('experiments/oracle_k8_v1') if belady_comparison else root
+    saved = benchmark_source(source) if benchmark_only or belady_comparison else None
+    modes = ('demand', 'oracle', 'belady') if belady_comparison else MODES
+    orders = [[{'demand':'demand','ridge':'oracle','oracle':'belady'}[m] for m in order]
+              for order in ORDERS] if belady_comparison else ORDERS
     if benchmark_only:
         root = root/'latency_v1'
     root.mkdir(parents=True, exist_ok=False)
@@ -149,10 +202,10 @@ def run(root, benchmark_only=False):
         vllm=subprocess.check_output(['git','-C','runtime/vllm','rev-parse','HEAD'],text=True).strip(),
         dirty=subprocess.check_output(['git','status','--porcelain'],text=True),
         harness_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest())
-    manifest = dict(protocol='oracle-o3-v1', frozen_c4f=frozen, orders=ORDERS,
+    manifest = dict(protocol='oracle-belady-o4-v1' if belady_comparison else 'oracle-o3-v1', frozen_c4f=frozen, orders=orders,
         measured_per_mode=5, warm_cache='cold 24-token same-policy primer then drained retained cache',
         profiler=False, async_metrics=False, provenance=provenance,
-        benchmark_only=benchmark_only, reference_trace=saved[2] if saved else None,
+        benchmark_only=benchmark_only, belady_comparison=belady_comparison, modes=modes, reference_trace=saved[2] if saved else None,
         note='Oracle lookup/ranking and layer comparisons included; recording excluded from measurements')
     (root/'manifest.json').write_text(json.dumps(manifest,indent=2)+'\n')
     for key in ('OPENBLAS_NUM_THREADS','OMP_NUM_THREADS','VECLIB_MAXIMUM_THREADS'):
@@ -162,7 +215,8 @@ def run(root, benchmark_only=False):
     os.environ.update(VLLM_CPU_BACKED_EXPERTS='1', VLLM_CPU_EXPERT_CACHE_SLOTS='64',
         VLLM_CPU_EXPERT_CACHE_BYTES=str(base['cache_bytes']), VLLM_RESIDENCY_TRANSFER_MODE='async',
         VLLM_RESIDENCY_ASYNC_METRICS='0', VLLM_RESIDENCY_PREFETCH_BUDGET='8',
-        VLLM_RESIDENCY_PROPOSAL_IDENTITY='1', VLLM_RESIDENCY_GUIDED='0', VLLM_RESIDENCY_OBSERVE='0')
+        VLLM_RESIDENCY_PROPOSAL_IDENTITY='1', VLLM_RESIDENCY_GUIDED='0', VLLM_RESIDENCY_OBSERVE='0',
+        VLLM_RESIDENCY_EVICTION_POLICY='default')
     from vllm import LLM, SamplingParams
     from vllm.sampling_params import RequestOutputKind
     llm = None
@@ -200,7 +254,13 @@ def run(root, benchmark_only=False):
             assert row['diagnostics']['measurement']['execution']['cache_pointers'] == pointers
             if tokens == 24:
                 validate(row,reference)
-                if mode == 'oracle':check_oracle(row,start['oracle'],expected)
+                if mode in ('oracle','belady'):
+                    check_oracle(row,start['oracle'],expected)
+                    e = row['diagnostics']['measurement']['execution']
+                    assert e['eviction_policy'] == ('belady' if mode == 'belady' else 'default')
+                    if mode == 'belady':
+                        assert e['scheduler']['belady_lookup_calls'] > 0
+                        assert e['scheduler']['belady_fallback_calls'] > 0
                 elif mode == 'ridge':
                     e = row['diagnostics']['measurement']['execution']
                     prediction = row['diagnostics']['measurement']['prediction']
@@ -213,7 +273,16 @@ def run(root, benchmark_only=False):
             rows.append(row)
             print(mode,kind,repeat,round(timing['request_latency_ms'],3),'ms',flush=True)
             return row
-        if benchmark_only:
+        if belady_comparison:
+            start = reset('belady')
+            llm.llm_engine.collective_rpc('set_belady_audit',args=(True,))
+            correctness = execute('belady','correctness',-1,start)
+            audit = llm.llm_engine.collective_rpc('set_belady_audit',args=(False,))[0]
+            assert audit['belady_checks'] > 0 and audit['fallback_checks'] > 0
+            assert audit['passes'] == list(range(expected['supported']))
+            (root/'correctness.json').write_text(json.dumps(dict(passed=True,expected=expected,
+                victim_audit=audit,replay=correctness['diagnostics']['measurement']['execution']['oracle']),indent=2)+'\n')
+        elif benchmark_only:
             # Preload once at a drained boundary; no reference/replay request.
             reset('oracle')
         else:
@@ -227,12 +296,13 @@ def run(root, benchmark_only=False):
                 recorded_passes=reference['diagnostics']['measurement']['execution']['oracle']['cursor'],
                 replay=replay['diagnostics']['measurement']['execution']['oracle']),indent=2)+'\n')
         # Ridge artifact is loaded once by drained configuration; warm its projection.
-        execute('ridge','warmup',-1,reset('ridge'),12)
-        for repeat,order in enumerate(ORDERS):
+        if not belady_comparison:
+            execute('ridge','warmup',-1,reset('ridge'),12)
+        for repeat,order in enumerate(orders):
             for mode in order:
                 execute(mode,'primer',repeat,reset(mode))
                 execute(mode,'measured',repeat,reset(mode,True))
-        (root/'statistics.json').write_text(json.dumps(summarize(rows),indent=2)+'\n')
+        (root/'statistics.json').write_text(json.dumps(summarize(rows,modes),indent=2)+'\n')
         llm.llm_engine.engine_core.shutdown()
         llm = None
         (root/'complete.json').write_text(json.dumps(dict(passed=True,startups=1,requests=len(rows),measured=15,
@@ -250,8 +320,11 @@ if __name__ == '__main__':
     parser.add_argument('--output-dir',type=Path,required=True)
     parser.add_argument('--audit-existing',action='store_true')
     parser.add_argument('--benchmark-only',action='store_true')
+    parser.add_argument('--belady-comparison',action='store_true')
     args=parser.parse_args()
+    if args.benchmark_only and args.belady_comparison:
+        parser.error('Choose only one benchmark protocol')
     if args.audit_existing:
         print(json.dumps(audit_saved(args.output_dir),indent=2))
     else:
-        run(args.output_dir, benchmark_only=args.benchmark_only)
+        run(args.output_dir, benchmark_only=args.benchmark_only, belady_comparison=args.belady_comparison)
