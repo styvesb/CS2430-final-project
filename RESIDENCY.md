@@ -1257,3 +1257,15 @@ missing queue metrics are documented rather than inferred. Results are preserved
 in `experiments/async_comparison_c4f_v1/`; see [C4F_REPORT.md](docs/C4F_REPORT.md)
 for protocol, individual measurements, limitations and reproduction. No policy
 optimization or C4G work was implemented.
+
+### O2 — opt-in ground-truth tracing and Oracle-K8 replay
+
+Implemented CPU-tested exact three-position routing recording and preloaded
+semantic-identity replay at the existing V2 runner pass-start boundary. Oracle
+scores rank per-layer frequency, earliest use, then expert ID; unchanged K8,
+four-layer lookahead, scheduling, cache and async execution serve actual routing.
+Ridge remains the default. Replay checks prepared tokens/positions before scores
+and actual expert IDs at each layer; invalid replay fails explicitly. 205 CPU tests passed; no model
+startup or GPU benchmarking was performed. See [ORACLE_K8.md](docs/ORACLE_K8.md)
+for flags, trace format, reset semantics, overhead metrics and the O3 validation
+gate. Existing C4F artifacts and protocols remain unchanged.

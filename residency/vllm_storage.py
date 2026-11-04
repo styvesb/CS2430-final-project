@@ -39,6 +39,9 @@ class CachedExecution:
         backend = self.store.open_transfer_backend('async') if self.transfer_mode == 'async' else None
         self.cache = ExpertCache(self.store, transfer_backend=backend)
         self.scheduler = ResidencyScheduler(self.cache, layers=len(layers), predicted_per_layer=0)
+        from .oracle import configured_trace
+        self.oracle_trace = configured_trace()
+        self.scheduler.oracle_trace = self.oracle_trace
         self.executed_layers = set()
         self.guided = False
         self.lifecycle = dict(guided_passes=0, demand_fallbacks=0, resets=0)
@@ -94,6 +97,8 @@ class CachedExecution:
                 raise
 
     def abort_forward(self, reason):
+        if getattr(self, 'oracle_trace', None) is not None:
+            self.oracle_trace.abort()
         self.cache.drain_transfers()
         if self.scheduler.active:
             self.scheduler.abort_pass()
@@ -102,7 +107,8 @@ class CachedExecution:
 
     def diagnostics(self):
         transfer = self.cache.transfer_backend
-        return dict(async_metrics=transfer.metrics.snapshot() if transfer and transfer.metrics else None,
+        return dict(oracle=self.oracle_trace.diagnostics() if getattr(self, 'oracle_trace', None) else None,
+                    async_metrics=transfer.metrics.snapshot() if transfer and transfer.metrics else None,
                     transfer_mode=self.transfer_mode,
                     async_lifecycle=transfer.lifecycle.snapshot() if transfer else None,
                     guided=self.guided, lifecycle=dict(self.lifecycle),

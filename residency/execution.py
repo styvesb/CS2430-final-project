@@ -23,6 +23,9 @@ def execute_routed(scheduler, layer_id, hidden_states, topk_weights, topk_ids, k
         raise ValueError("Router returned an invalid expert ID")
     if any(len(set(row)) > scheduler.cache.capacity for row in rows):
         raise ValueError("Cache must fit a complete token's routed experts")
+    trace = getattr(scheduler, 'oracle_trace', None)
+    if trace is not None:
+        trace.layer(layer_id, rows)
     scheduler.prepare_layer(layer_id)
     outputs = []
     try:
