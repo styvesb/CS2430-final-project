@@ -64,3 +64,28 @@ and a fresh async-at-construction process (24-token demand and guided), followed
 by two profiler-instrumented requests. One GPU, BF16 eager, fixed two draft tokens,
 64 slots / 576 MiB, K=8, same prompt/seed/weights/thread limits. No benchmarks,
 priority scheduling, chunking or cancellation. Old artifacts remain preserved.
+
+## Final review clarifications
+
+`ready_hits` / `in_flight_hits` are backend **demand readiness observations**,
+including newly loaded mandatory misses. They are not a partition of cache hits.
+Use the existing cache counters for actual hits/misses. The exact ready/loading
+split of cache hits alone was not captured. First speculative demand observations
+count unique load instances, not repeated hits; "used" means demanded, rather than
+independently confirming successful kernel consumption on an aborted run.
+
+The final CPU-reviewed correction skips creation of a CUDA marker for duplicate
+load requests. Duplicate requests still count, preserve the existing identity,
+and enqueue no new transfer or timing marker. The saved model requests used unique
+load submissions; this correction affects the direct duplicate API path only.
+
+Profiler traces contain one cudaDeviceSynchronize each, after the last recorded
+GPU activity, consistent with profiler finalization. No in-request device-wide
+sync was observed. External comparison-reset global waits and profiler start/stop
+are not timed by the backend host counters; stream-drain timers cover expert work.
+
+Nsight is unavailable; all activity conclusions use saved torch.profiler/CUPTI
+hardware events. GPU brackets and host-observed completion remain estimates of
+particular components. Pure prerequisite/FIFO stall attribution and counterfactual
+benefit from speculative joining are unavailable without further experiments.
+Do not interpret a sum of per-copy queue delays as request wall time.

@@ -52,3 +52,12 @@ class AsyncMetricTests(unittest.TestCase):
         for pass_id in range(130):m.pass_boundary(pass_id,'end')
         self.assertEqual(len(m.snapshot()['pass_samples']),128)
         self.assertEqual(m.counts['pass_samples_dropped'],2)
+
+    def test_duplicate_request_creates_no_queued_marker(self):
+        b=SimpleNamespace(store=SimpleNamespace(capacity=1,slot_bytes=8))
+        m=AsyncMetrics(b)
+        def forbidden(stream):raise AssertionError('Duplicate must not queue a CUDA marker')
+        m.event=forbidden
+        for _ in range(1000):self.assertIsNone(m.start(duplicate=True))
+        self.assertEqual(m.counts['duplicate_requests'],1000)
+        self.assertEqual(m.records,{})

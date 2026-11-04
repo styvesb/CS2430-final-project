@@ -1232,3 +1232,14 @@ review, reproduction, remaining fences, queue limitations and validation boundar
 Async was enabled at a drained post-load boundary for the paired references;
 startup profiling with async-at-construction was not separately GPU-tested.
 No benchmarking, speedup claim, or full-model numerical-equivalence claim.
+
+### C4E — async instrumentation and saved-trace analysis
+
+Finalized from the existing `7417bbc` work checkpoint without new GPU runs.
+193 CPU tests passed. Saved 24-token sync/async demand/guided and profiler requests
+matched tokens, acceptance and loading counts; async-at-construction and shutdown
+passed. CUPTI hardware traces showed no expert-H2D/fused-expert kernel overlap,
+with 60.258 ms speculative-DMA overlap with other GPU model kernels in guidance.
+No speedup is claimed. See [C4E_REPORT.md](docs/C4E_REPORT.md) for per-case results,
+FIFO observations, timing semantics, missing measurements and C4F recommendations.
+Metrics default off; no scheduler optimization or C4F implementation was added.

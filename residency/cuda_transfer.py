@@ -137,7 +137,7 @@ class TransferBackend:
         self._traced('backend.check', self._check)
         if key not in self.store.weights:
             raise KeyError(key)
-        observation=self.metrics.start() if self.metrics is not None else None
+        observation=self.metrics.start(duplicate=key in self.lifecycle.resident) if self.metrics is not None else None
         if retiring is not None:
             if victim is not None or self.mode != 'async':
                 raise LifecycleError('Ordered reuse requires async mode and one explicit retiring handle')

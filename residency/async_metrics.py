@@ -19,9 +19,12 @@ class AsyncMetrics:
         event.record(stream)
         return event
 
-    def start(self):
+    def start(self, *, duplicate=False):
         self.collect()
         self.counts['requests']+=1
+        if duplicate:
+            self.counts['duplicate_requests']+=1
+            return None
         return dict(cpu_ns=perf_counter_ns(),prerequisite=self.event(self.backend.transfer_stream),
                     spec_ahead=sum(r['handle'].origin=='speculative' and not r['completed']
                                    for r in self.records.values()))
