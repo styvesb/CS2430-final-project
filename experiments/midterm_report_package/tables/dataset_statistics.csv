@@ -1,0 +1,5 @@
+metric,value,source_path
+completed_requests,1613,experiments/vpr_merged_20261106_v1/validation_report.json
+aligned_passes,114172,experiments/vpr_merged_20261106_v1/validation_report.json
+new_aligned_passes,78091,experiments/vpr_merged_20261106_v1/validation_report.json
+original_aligned_passes,36081,experiments/vpr_merged_20261106_v1/validation_report.json

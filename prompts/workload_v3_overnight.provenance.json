@@ -1,0 +1,18 @@
+{
+  "extension_schema": 1,
+  "parent_workload_sha256": "0cbf9ddf1fc58ea3dcb3de70aa7138d97fb5b65087ec86167fb4be897820bf2c",
+  "count": 1250,
+  "sha256": {
+    "prompts/workload_v3_overnight.jsonl": "eac27aebab13a99b62908bcdb07b277c5dd69b1fcd14610f618d176f43d55153",
+    "experiments/vpr_overnight_20261106/preparation.json": "93612d06afa13afb0166572c541d3e8b1b7b5f5b4b0aeaf577596809be663fab",
+    "prompts/prepare_overnight.py": "2d080762f9bb3910a1cb0bf108ceb44e6b8573536ebc621ae29b321bd46e47c0",
+    "prompts/workload_v2.jsonl": "0cbf9ddf1fc58ea3dcb3de70aa7138d97fb5b65087ec86167fb4be897820bf2c",
+    "prompts/workload_v2.provenance.json": "9d747edfe7db92c3dfc75fffce4eea73e073d33bcb383e73f16921e3530a2c0d",
+    "models/qwen3-target/tokenizer.json": "aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4",
+    "/home/ubuntu/.cache/huggingface/datasets/tatsu-lab___alpaca/default/0.0.0/dce01c9b08f87459cf36a430d809084718273017/alpaca-train.arrow": "f45103036ed651f4c06d0a3c3e0fb7d53acb3074ed5c8e804a69c1efc1cea794",
+    "/home/ubuntu/.cache/huggingface/datasets/openai___gsm8k/main/0.0.0/740312add88f781978c0658806c59bc2815b9866/gsm8k-train.arrow": "6146bca074f4c6c5e07de7e96cc968adab3833dbdafeda21830f27558eea3d9b",
+    "/home/ubuntu/.cache/huggingface/datasets/google-research-datasets___mbpp/full/0.0.0/4bb6404fdc6cacfda99d4ac4205087b89d32030c/mbpp-train.arrow": "dbd85255cf0fad7b11f3b39233045a0ab1799c4fe51846ec57946e0abe59ed70",
+    "/home/ubuntu/.cache/huggingface/datasets/allenai___ai2_arc/ARC-Challenge/0.0.0/210d026faf9955653af8916fad021475a3f00453/ai2_arc-train.arrow": "2bb1e5e8875ff5944d3a6bf469ef6ea811217be8bc083abd01722ac62cdaa873"
+  },
+  "screening_report": "experiments/vpr_overnight_20261106/preparation.json"
+}

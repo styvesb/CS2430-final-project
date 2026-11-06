@@ -1,0 +1,9 @@
+{
+  "passed": true,
+  "startup_seconds": 496.4608010679949,
+  "latencies_seconds": [
+    18.93016093,
+    19.701783001,
+    19.60548501
+  ]
+}

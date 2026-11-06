@@ -162,17 +162,22 @@ def inference_settings(seed):
         "completion_policy": "finished output, checked full prefill, both trace streams, at least one full verification"}
 
 
-def preflight(workload, seed):
+def preflight(workload, seed, provenance=None):
     workload = Path(workload).resolve()
-    require(workload == ROOT / "prompts/workload_v2.jsonl", "This collector requires the frozen v2 workload")
-    freeze = ROOT / "prompts/workload_v2.provenance.json"
+    extended = workload != ROOT / "prompts/workload_v2.jsonl"
+    freeze = Path(provenance).resolve() if extended and provenance else ROOT / "prompts/workload_v2.provenance.json"
     require(not verify_freeze(freeze), "Frozen workload provenance checks failed")
     frozen = json.loads(freeze.read_text())
-    require(sha256(workload) == frozen["sha256"]["prompts/workload_v2.jsonl"], "Workload checksum mismatch")
+    if not extended:
+        require(sha256(workload) == frozen["sha256"]["prompts/workload_v2.jsonl"], "Workload checksum mismatch")
     tokenizer_path = ROOT / "models/qwen3-target/tokenizer.json"
     tokenizer = load_tokenizer(tokenizer_path)
-    rows = load_rows(workload)
-    report = validate(rows, tokenizer)
+    if extended:
+        from collection_safety import validate_extension
+        rows, frozen, report = validate_extension(workload, provenance, tokenizer)
+    else:
+        rows = load_rows(workload)
+        report = validate(rows, tokenizer)
     require(not report["errors"], f"Invalid workload: {report['errors']}")
     distribution = importlib.metadata.distribution("vllm")
     require(distribution.version == "0.32.0", "Only the audited vLLM 0.32.0 API is supported")
@@ -187,6 +192,8 @@ def preflight(workload, seed):
     code = {name: sha256(ROOT / name) for name in [
         "collect_workload.py", "prompts/validate_workload.py", "build_dataset_v2.py",
         "patches/worker.patch", "patches/speculator.patch"]}
+    if extended:
+        code["collection_safety.py"] = sha256(ROOT / "collection_safety.py")
     git_head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True,
                               capture_output=True, check=True).stdout.strip()
     relevant_environment = {k: v for k, v in sorted(os.environ.items()) if
@@ -465,6 +472,7 @@ class VLLMBackend:
     def finish(self, external_id):
         final = None
         while self.engine.has_unfinished_requests():
+            if getattr(self, "guard", None): self.guard.check(in_request=True)
             for output in self.engine.step():
                 require(output.request_id == external_id, "Unexpected external request output ID")
                 if output.finished:
@@ -487,7 +495,7 @@ class VLLMBackend:
         self.engine.engine_core.shutdown(timeout=60)
 
 
-def execute(run, rows, tokenizer, factory=VLLMBackend):
+def execute(run, rows, tokenizer, factory=VLLMBackend, guard=None):
     if not rows:
         return
     session_id, session_dir, capture = run.new_session()
@@ -496,16 +504,29 @@ def execute(run, rows, tokenizer, factory=VLLMBackend):
     backend = None
     started = time.monotonic()
     try:
+        if guard: guard.check()
         backend = factory(run.config["settings"])
+        if guard: backend.guard = guard
         backend.barrier(capture)
         write_json(session_dir / "engine_ready.json", {"ready_at": now(),
                    "startup_seconds": time.monotonic() - started})
         seen = trace_paths(capture)
         write_json(session_dir / "startup_inventory.json", {"unassigned_files": [
             {"path": str(p.relative_to(run.directory)), "sha256": sha256(p)} for p in sorted(seen)]})
+        durations = []
         for index, row in enumerate(rows, 1):
+            if guard:
+                estimate = max(90., (sum(durations)/len(durations))*1.25) if durations else 120.
+                guard.check(minimum_seconds=estimate)
+                attempts = list((run.directory / "attempts" / row["id"]).glob("*/attempt.json"))
+                if len(attempts) >= guard.data["max_attempts_per_prompt"]:
+                    print(f"Skipping exhausted attempts: {row['id']}", flush=True)
+                    continue
+            request_started = time.monotonic()
             print(f"Collecting {index}/{len(rows)}: {row['id']}", flush=True)
             collect_one(run, row, session_id, capture, seen, backend, tokenizer)
+            durations.append(time.monotonic() - request_started)
+            print(json.dumps({"completed": len(run.completed), "request_seconds": durations[-1], "mean_request_seconds": sum(durations)/len(durations), "time_utc": now()}), flush=True)
         write_json(session_dir / "finished.json", {"finished_at": now(), "requests": len(rows),
                    "elapsed_seconds": time.monotonic() - started})
     except BaseException as exc:
@@ -538,6 +559,8 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--run-dir", type=Path, default=None)
     parser.add_argument("--workload", type=Path, default=ROOT / "prompts/workload_v2.jsonl")
+    parser.add_argument("--provenance", type=Path)
+    parser.add_argument("--budget", type=Path, help="Immutable UTC deadlines and disk/attempt limits")
     parser.add_argument("--dry-run", action="store_true", help="Read-only preflight; no engine or run files")
     parser.add_argument("--limit", type=int, help="Maximum pending prompts attempted in this invocation")
     parser.add_argument("--prompt-ids", nargs="+", help="Restrict this run to these frozen IDs; repeat on resume")
@@ -550,7 +573,14 @@ def main(argv=None):
         parser.error("--seed must be between 0 and 2**32-1")
     directory = (args.run_dir or Path(os.environ.get("CS2430_TRACE_DIR", ROOT / "experiments/workload_v2"))).resolve()
     try:
-        rows, tokenizer, config, warnings = preflight(args.workload, args.seed)
+        rows, tokenizer, config, warnings = preflight(args.workload, args.seed, args.provenance) if args.provenance else preflight(args.workload, args.seed)
+        guard = None
+        if args.budget:
+            from collection_safety import BudgetGuard
+            require(os.environ.get("VPR_TRACE_EXECUTION", "0") == "0", "Execution tracing must be disabled")
+            guard = BudgetGuard(args.budget, directory)
+            guard.check()
+            config["collection_budget"] = {"path": str(args.budget.resolve()), "sha256": sha256(args.budget)}
         scoped = scope_rows(rows, args.prompt_ids)
         if args.prompt_ids is not None:
             config["selection"] = {"prompt_ids": [row["id"] for row in scoped]}
@@ -578,7 +608,11 @@ def main(argv=None):
             selected = pending if args.limit is None else pending[:args.limit]
             for warning in run.invalid:
                 print("Retrying invalid completion:", warning, file=sys.stderr)
-            execute(run, selected, tokenizer)
+            if guard: guard.install_signals()
+            execute(run, selected, tokenizer, guard=guard) if guard else execute(run, selected, tokenizer)
+        return 0
+    except __import__("collection_safety").StopCollection as exc:
+        print(f"Collection stopped safely: {exc}", flush=True)
         return 0
     except (CollectionError, OSError, ValueError, KeyError) as exc:
         print(f"Collection refused/failed: {exc}", file=sys.stderr)

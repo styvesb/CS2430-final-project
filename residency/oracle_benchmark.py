@@ -86,7 +86,9 @@ class OracleWorker(BenchmarkWorker):
             counts['legal_checks'] += 1
             trace = getattr(scheduler, 'oracle_trace', None)
             if scheduler.eviction_policy == 'belady' and trace is not None and trace.active is not None:
-                epoch = trace.cursor*scheduler.layers+scheduler.current
+                index=trace.future_index
+                epoch=(index.epoch_for(trace.cursor,scheduler.current,scheduler.belady_group_index)
+                       if hasattr(index,'group_epochs') else trace.cursor*scheduler.layers+scheduler.current)
                 assert result == trace.future_index.victim(candidates,epoch,scheduler.cache.recency)
                 counts['belady_checks'] += 1
                 counts['passes'].add(trace.cursor)

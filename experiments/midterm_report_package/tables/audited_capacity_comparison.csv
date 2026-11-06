@@ -1,0 +1,7 @@
+mode,ratio_8_to_64,statistic
+demand,1.5573837216825361,ratio of pooled medians; capacity runs are sequential
+old_ridge,1.7233144762629036,ratio of pooled medians; capacity runs are sequential
+new_ridge,1.726389563694466,ratio of pooled medians; capacity runs are sequential
+new_mlp,1.7226705696286444,ratio of pooled medians; capacity runs are sequential
+oracle,1.6662381359725027,ratio of pooled medians; capacity runs are sequential
+belady,1.6751165808041506,ratio of pooled medians; capacity runs are sequential

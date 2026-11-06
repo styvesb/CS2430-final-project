@@ -58,6 +58,8 @@ class ResidencyScheduler:
                             speculative_admission_ns=0, mandatory_admission_ns=0,
                             release_wait_ns=0, planning_release_wait_ns=0, demand_hits_on_speculative_load=0)
         self.active = False
+        self.score_tie_rule = 'resident'
+        self.belady_group_index = 0
         self.metrics.update(prediction_ranking_ns=0, protection_rebuild_ns=0,
                             candidate_sort_ns=0, victim_selection_ns=0,
                             victim_selection_calls=0, victim_candidates_examined=0,
@@ -85,15 +87,18 @@ class ResidencyScheduler:
         start = perf_counter_ns()
         if scores is not None:
             for layer in range(self.layers):
-                # Equal scores favor existing residency, then stable expert ID.
+                # Legacy protocols favor residency; new trained heads specify
+                # expert_id to reproduce the offline deterministic ranking.
                 ranked = sorted(range(self.experts), key=lambda e: (
-                    -scores[layer, e], (layer, e) not in self.cache.resident, e))
+                    -scores[layer, e],
+                    (layer, e) not in self.cache.resident if self.score_tie_rule == 'resident' else False, e))
                 self.selected.update((layer, e) for e in ranked[:self.predicted_per_layer])
         self.metrics['prediction_ranking_ns'] += perf_counter_ns()-start
         if xt.active():
             xt.emit('scheduler.selection', __name__, payload={'selected':sorted(self.selected),
                 'tie_break':'score,resident,expert_id', 'lookahead':self.lookahead})
         self.active, self.current = True, 0
+        self.belady_group_index = 0
         self.cache.tracker.begin_pass()
         backend=self.cache.transfer_backend
         if backend is not None and backend.metrics is not None:
@@ -131,7 +136,9 @@ class ResidencyScheduler:
                 try:
                     self.metrics['belady_lookup_calls'] += 1
                     self.metrics['belady_candidates_examined'] += len(candidates)
-                    return index.victim(candidates, trace.cursor*self.layers+self.current,
+                    epoch=(index.epoch_for(trace.cursor,self.current,self.belady_group_index)
+                           if hasattr(index,'group_epochs') else trace.cursor*self.layers+self.current)
+                    return index.victim(candidates, epoch,
                                         self.cache.recency)
                 finally:
                     self.metrics['belady_lookup_ns'] += perf_counter_ns()-start
@@ -252,6 +259,8 @@ class ResidencyScheduler:
         """Call only after consuming a demand group, before reusing its slots."""
         start = perf_counter_ns()
         self.cache.release_group()
+        if self.locked:
+            self.belady_group_index += 1
         self.metrics['release_wait_ns'] += perf_counter_ns()-start
         for key in self.used:
             if key in self.cache.resident:
@@ -267,6 +276,7 @@ class ResidencyScheduler:
             raise RuntimeError("Layer was not prepared")
         self.release_experts()
         self.current += 1
+        self.belady_group_index = 0
         self.prepared = False
         self._advance()
 

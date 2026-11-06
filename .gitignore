@@ -49,3 +49,13 @@ experiments/
 # Isolated experimental vLLM source and environment
 runtime/
 .venv-residency/
+
+# Local credentials and tool state
+.aws/
+.ssh/
+.codex/
+*.key
+*.p12
+*.pfx
+
+# Selected evidence/checkpoints are explicitly added; other experiments stay local.

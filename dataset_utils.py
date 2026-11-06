@@ -12,6 +12,9 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parent
 WORKLOAD = ROOT / "prompts/workload_v2.jsonl"
+# Explicitly registered extension: original 500 plus the 1,113 sealed overnight
+# completions, in frozen workload order. Never accept arbitrary embedded rows.
+VPR_MERGED_WORKLOAD_SHA256 = "84a11a010185ed5b4eaa01dd1d69e52380d5ce560d67fd204328986058dc14cc"
 ROW_METADATA = ("prompt_ids", "splits", "request_ids", "run_ids", "attempt_ids",
                 "categories", "topic_families", "family_kinds", "pass_indices",
                 "draft_positions", "target_positions")
@@ -22,9 +25,28 @@ def frozen_rows():
     return [json.loads(line) for line in WORKLOAD.read_text().splitlines()]
 
 
+def dataset_rows(data):
+    import json
+    recorded = str(data.get("workload_sha256", ""))
+    if recorded == hashlib.sha256(WORKLOAD.read_bytes()).hexdigest():
+        return frozen_rows()
+    if recorded != VPR_MERGED_WORKLOAD_SHA256:
+        raise ValueError("Missing/different frozen workload hash; rebuild the manifest-aware dataset")
+    text = str(data.get("workload_rows_json", ""))
+    if hashlib.sha256(text.encode()).hexdigest() != recorded:
+        raise ValueError("Versioned workload rows/hash mismatch")
+    rows = [json.loads(line) for line in text.splitlines()]
+    original = frozen_rows()
+    if rows[:len(original)] != original or any(r["split"] != "train" for r in rows[len(original):]):
+        raise ValueError("Versioned workload must preserve original rows and add training only")
+    return rows
+
+
 def validate_metadata(data, rows=None, *, strict_families=False):
     """Fail on known leakage or ambiguous ordering; retain unresolved-family warnings."""
-    rows = frozen_rows() if rows is None else rows
+    # Metadata-only callers (e.g. the original frozen Ridge exporter) retain
+    # their v2 default. Full datasets must pass dataset_rows() in load_dataset.
+    rows = (dataset_rows(data) if "workload_sha256" in data else frozen_rows()) if rows is None else rows
     expected = {r["id"]: r for r in rows}
     for key in ROW_METADATA:
         if key not in data:
@@ -112,9 +134,7 @@ def load_dataset(path, *, strict_families=False):
         data = {k: source[k] for k in source.files}
     if int(data.get('schema_version', -1)) != 3:
         raise ValueError('Missing/different dataset schema; rebuild the manifest-aware dataset with a workload hash')
-    expected_hash = hashlib.sha256(WORKLOAD.read_bytes()).hexdigest()
-    if str(data.get("workload_sha256", "")) != expected_hash:
-        raise ValueError("Missing/different frozen workload hash; rebuild the manifest-aware dataset")
+    dataset_rows(data)
     validate_metadata(data, strict_families=strict_families)
     labels = data.get("Y", data.get("labels"))
     n = len(data["prompt_ids"])
@@ -159,7 +179,7 @@ def evaluation_args(default_dataset):
 
 def metadata_subset(data, mask):
     return {**{k: data[k][mask] for k in ROW_METADATA}, "workload_sha256": data["workload_sha256"],
-            **{k: data[k] for k in ("schema_version", "provenance_json") if k in data}}
+            **{k: data[k] for k in ("schema_version", "provenance_json", "workload_rows_json") if k in data}}
 
 
 def save_npz(path, **arrays):

@@ -1,0 +1,17 @@
+{
+  "status": "passed",
+  "models": 8,
+  "test_predictions_rerun": false,
+  "checks": [
+    "input hash and executed source",
+    "request disjointness and nested subsets",
+    "identical validation demands and oracle",
+    "saved scaler equality",
+    "alpha selection",
+    "MLP epoch selection and losses",
+    "final frozen selection and checkpoint hashes",
+    "two saved test results sharing selection hash",
+    "post-exec peak memory and latency samples"
+  ],
+  "selection_sha256": "1fa79adba2a071f6e83e4f226d8450a2fc0655883948058c09a3447006f90341"
+}

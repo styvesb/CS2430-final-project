@@ -86,7 +86,9 @@ class OracleTrace:
         if mode == 'replay':
             from .belady import eviction_policy, FutureAccessIndex
             if eviction_policy() == 'belady':
-                self.future_index = FutureAccessIndex.from_records(self.records)
+                import os
+                self.future_index = FutureAccessIndex.from_records(self.records,
+                    capacity=int(os.getenv('VLLM_CPU_EXPERT_CACHE_SLOTS','64')))
 
     def begin(self, identity, tokens, positions):
         start = perf_counter_ns()

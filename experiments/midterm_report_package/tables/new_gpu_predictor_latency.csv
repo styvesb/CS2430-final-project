@@ -1,0 +1,7 @@
+slots,mode,n_requests,publications,consumptions,preprocessing_us_per_publication,projection_us_per_publication,feature_readback_cpu_us_per_publication,ranking_us_per_forward,source
+64,old_ridge,30,399,369,64.23903759398496,2420.453604010025,83.2145037593985,2121.982004662005,"tables/new_gpu_requests.csv; ratios of summed counters, not medians"
+64,new_ridge,30,399,369,64.40387969924812,2426.3234586466165,82.95230325814536,2119.901965034965,"tables/new_gpu_requests.csv; ratios of summed counters, not medians"
+64,new_mlp,30,399,369,62.161614035087716,271.544649122807,81.09199248120301,2109.2831655011655,"tables/new_gpu_requests.csv; ratios of summed counters, not medians"
+8,old_ridge,30,399,369,63.981558897243104,2518.21979197995,82.6014260651629,2049.9099487179487,"tables/new_gpu_requests.csv; ratios of summed counters, not medians"
+8,new_ridge,30,399,369,64.00641353383459,2521.3323458646614,82.38037343358396,2053.6688344988347,"tables/new_gpu_requests.csv; ratios of summed counters, not medians"
+8,new_mlp,30,399,369,59.7022030075188,261.96494987468674,79.83448120300751,2031.4887109557108,"tables/new_gpu_requests.csv; ratios of summed counters, not medians"

@@ -1,0 +1,5 @@
+{
+  "excluded_run": "experiments/vpr_system_20261106_v1",
+  "reason": "CPU development/test overlap with early timings; all timings excluded rather than selected outlier removal",
+  "final_controls": "same frozen runtime source both capacities; CPU tests completed before GPU process startup; no concurrent tests/plotting"
+}

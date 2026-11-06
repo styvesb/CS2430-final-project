@@ -1,0 +1,5 @@
+{
+  "resource_limit_disabled": true,
+  "reason": "User explicitly authorized unlimited GPU time; run complete six-mode matrices at 64 and 8 slots",
+  "correctness_gates_unchanged": true
+}

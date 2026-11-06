@@ -36,8 +36,9 @@ class CachedExecution:
             raise ValueError('Cache must hold at least eight experts')
         from .belady import eviction_policy
         policy = eviction_policy()
-        if policy == 'belady' and (self.store.capacity != 64 or len(layers) != 48):
-            raise ValueError('Live Belady requires the validated 64-slot, 48-layer configuration')
+        if policy == 'belady':
+            from .belady import validate_live_configuration
+            validate_live_configuration(self.store.capacity,len(layers),8)
         from .cuda_transfer import transfer_mode
         self.transfer_mode = transfer_mode()
         backend = self.store.open_transfer_backend('async') if self.transfer_mode == 'async' else None

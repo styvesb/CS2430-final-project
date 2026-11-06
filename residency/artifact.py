@@ -53,3 +53,36 @@ class RidgeArtifact:
 
     def predict(self, draft_features):
         return self.project(self.preprocess(draft_features))
+
+
+class MLPArtifact(RidgeArtifact):
+    """Saved 4096→256 ReLU→6144 head; identical dataset/scaler rounding.
+
+    Reuses only preprocessing, never Ridge initialization or projection. Logits
+    are ranked directly, as during training; no calibration/threshold is added.
+    """
+    def __init__(self, path, *, expected_sha256=None):
+        self.path = Path(path)
+        if expected_sha256 is not None and hashlib.sha256(self.path.read_bytes()).hexdigest() != expected_sha256:
+            raise ValueError('MLP artifact SHA-256 mismatch')
+        with np.load(self.path, allow_pickle=False) as data:
+            self.metadata = json.loads(str(data['configuration_json']))
+            for key in ('w1','b1','w2','b2','mean','scale','var'):
+                setattr(self,key,data[key].copy())
+        if (self.metadata.get('hidden') != 256 or self.metadata.get('activation') != 'ReLU'
+                or any(getattr(self,k).shape != shape for k,shape in
+                       [('w1',(256,4096)),('b1',(256,)),('w2',(6144,256)),('b2',(6144,))])
+                or any(getattr(self,k).dtype != np.float32 for k in ('w1','b1','w2','b2'))
+                or any(a.shape != (4096,) for a in (self.mean,self.scale,self.var))
+                or any(not np.isfinite(getattr(self,k)).all() for k in
+                       ('w1','b1','w2','b2','mean','scale','var'))
+                or (self.scale <= 0).any() or (self.var < 0).any()):
+            raise ValueError('Invalid draft MLP artifact')
+
+    def project(self, x):
+        if x.shape != (1,4096) or x.dtype != np.float32:
+            raise ValueError('Expected preprocessed float32 (1,4096) input')
+        scores = (np.maximum(x @ self.w1.T + self.b1,0) @ self.w2.T + self.b2).reshape(48,128)
+        if not np.isfinite(scores).all():
+            raise ValueError('Non-finite prediction')
+        return scores

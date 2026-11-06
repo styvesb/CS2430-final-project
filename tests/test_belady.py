@@ -192,7 +192,11 @@ class BeladyTests(unittest.TestCase):
         small=TorchExpertStore(weights,32,device='cpu')
         with patch.dict('os.environ',env,clear=True), patch(
                 'residency.vllm_storage.create_expert_store',return_value=small):
-            with self.assertRaisesRegex(ValueError,'64-slot'):CachedExecution(object())
+            self.assertEqual(CachedExecution(object()).store.capacity,8)
+        unsupported=TorchExpertStore(weights,64,device='cpu')
+        with patch.dict('os.environ',env,clear=True), patch(
+                'residency.vllm_storage.create_expert_store',return_value=unsupported):
+            with self.assertRaisesRegex(ValueError,'8/64-slot'):CachedExecution(object())
 
     def test_configuration_is_opt_in_and_invalid_values_fail(self):
         with patch.dict('os.environ',{},clear=True):self.assertEqual(eviction_policy(),'default')
