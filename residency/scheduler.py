@@ -1,4 +1,5 @@
 """Deadline-first policy over uncalibrated per-layer ranking scores."""
+from . import execution_trace as xt
 import numpy as np
 from functools import wraps
 from time import perf_counter_ns
@@ -46,6 +47,9 @@ class ResidencyScheduler:
             raise ValueError('Unknown eviction policy')
         self.eviction_policy = eviction_policy
         self.cache = cache
+        if xt._sink is not None:
+            cache._trace_scheduler=self
+            if cache.transfer_backend is not None: cache.transfer_backend.lifecycle._trace_cache=cache
         self.layers, self.experts = layers, experts
         self.lookahead, self.predicted_per_layer = lookahead, predicted_per_layer
         self.metrics = dict(predicted_experts_admitted=0, speculative_loads=0,
@@ -86,6 +90,9 @@ class ResidencyScheduler:
                     -scores[layer, e], (layer, e) not in self.cache.resident, e))
                 self.selected.update((layer, e) for e in ranked[:self.predicted_per_layer])
         self.metrics['prediction_ranking_ns'] += perf_counter_ns()-start
+        if xt.active():
+            xt.emit('scheduler.selection', __name__, payload={'selected':sorted(self.selected),
+                'tie_break':'score,resident,expert_id', 'lookahead':self.lookahead})
         self.active, self.current = True, 0
         self.cache.tracker.begin_pass()
         backend=self.cache.transfer_backend
@@ -134,6 +141,15 @@ class ResidencyScheduler:
 
     def _admit(self, key, victim, kind):
         start = perf_counter_ns()
+        if xt.active():
+            rank = score = None
+            if self.scores is not None:
+                diagnostic_order = sorted(range(self.experts), key=lambda e: (
+                    -self.scores[key[0], e], (key[0], e) not in self.cache.resident, e))
+                rank = diagnostic_order.index(key[1])+1
+                score = float(self.scores[key])
+            xt.emit('admission.decision', __name__, layer_id=key[0], expert_id=key[1],
+                    payload={'reason':kind, 'victim':victim, 'score':score, 'rank':rank})
         try:
             slot = self.cache.admit(key, victim, kind=kind)
             self.cache.load_origin[key] = kind
@@ -144,8 +160,11 @@ class ResidencyScheduler:
     def _advance(self):
         self.metrics['advance_calls'] += 1
         start = perf_counter_ns()
+        previous_protected = self.protected if xt.active() else None
         self.protected = {k for k in self.selected
                           if self.current <= k[0] < self.current + self.lookahead}
+        if xt.active() and previous_protected != self.protected:
+            xt.cache_snapshot(self.cache, 'protection.change', locked=sorted(self.locked), protected=sorted(self.protected))
         self.metrics['protection_rebuild_ns'] += perf_counter_ns()-start
         start = perf_counter_ns()
         candidates = sorted(self.protected, key=lambda k: (
@@ -153,23 +172,29 @@ class ResidencyScheduler:
         self.metrics['candidate_sort_ns'] += perf_counter_ns()-start
         for key in candidates:
             self.metrics['candidates_examined'] += 1
+            if xt.active():
+                xt.emit('prefetch.candidate', __name__, layer_id=key[0], expert_id=key[1], payload={'score':float(self.scores[key])})
             if key in self.cache.resident:
                 self.metrics['skipped_resident'] += 1
+                if xt.active(): xt.emit('prefetch.skipped', __name__, layer_id=key[0], expert_id=key[1], payload={'reason':'resident_or_inflight'})
                 continue
             victim = None
             if len(self.cache.resident) == self.cache.capacity:
                 victim = self._victim(mandatory=False)
                 if victim is None:
                     self.metrics['skipped_no_victim'] += 1
+                    if xt.active(): xt.emit('prefetch.skipped', __name__, layer_id=key[0], expert_id=key[1], payload={'reason':'no_victim_or_predecessor_busy'})
                     continue
                 if self._value(victim) >= self._value(key):
                     self.metrics['skipped_lower_value'] += 1
+                    if xt.active(): xt.emit('prefetch.skipped', __name__, layer_id=key[0], expert_id=key[1], payload={'reason':'lower_value'})
                     continue
             from .transfer_lifecycle import WouldBlock
             try:
                 self._admit(key, victim, 'speculative')
             except WouldBlock:
                 self.metrics['skipped_no_victim'] += 1
+                if xt.active(): xt.emit('prefetch.skipped', __name__, layer_id=key[0], expert_id=key[1], payload={'reason':'no_victim_or_predecessor_busy'})
                 continue
             self.metrics['predicted_experts_admitted'] += 1
             self.metrics['speculative_loads'] += 1
@@ -195,7 +220,12 @@ class ResidencyScheduler:
         if len(required) > self.cache.capacity:
             raise ValueError("Demand exceeds slots; execute/release smaller token groups")
         self.locked = required
+        if xt.active(): xt.cache_snapshot(self.cache, 'group.lock', locked=sorted(self.locked), protected=sorted(self.protected))
         for key in sorted(keys):
+            if xt.active():
+                backend=self.cache.transfer_backend
+                state=backend.lifecycle.state(backend.lifecycle.resident[key]).value if backend and key in self.cache.resident else ('READY' if key in self.cache.resident else 'ABSENT')
+                xt.emit('cache.demand', __name__, layer_id=key[0], expert_id=key[1], cache_slot_id=self.cache.resident.get(key), payload={'hit':key in self.cache.resident, 'state':state})
             if key in self.cache.resident:
                 self.cache.hits += 1
                 if self.cache.load_origin.get(key) == 'speculative':
@@ -213,7 +243,8 @@ class ResidencyScheduler:
             self.used.add(key)
             self.cache.tracker.demand(key)
         start = perf_counter_ns()
-        self.cache.acquire_group(keys)
+        with xt.scope('demand.acquire', __name__, gpu=True, layer_id=layer_id):
+            self.cache.acquire_group(keys)
         self.metrics['demand_ready_wait_ns'] += perf_counter_ns()-start
         return {key[1]: self.cache.resident[key] for key in keys}
 
@@ -227,6 +258,7 @@ class ResidencyScheduler:
                 self.cache.touch(key)
         self.used.clear()
         self.locked.clear()
+        if xt.active(): xt.cache_snapshot(self.cache, 'group.unlock', locked=[], protected=sorted(self.protected))
 
     @measured_planning
     def finish_layer(self, layer_id):

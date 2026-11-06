@@ -1,6 +1,7 @@
 """Metadata-only transfer lifetime contract; no CUDA or runtime activation."""
 from __future__ import annotations
 
+from . import execution_trace as xt
 from collections import Counter
 from dataclasses import dataclass, field
 from enum import Enum
@@ -127,6 +128,7 @@ class TransferLifecycle:
         self.poll()
         if key in self._resident:
             self.counts['duplicate_admissions'] += 1
+            if xt.active(): xt.transition(self, 'duplicate', self._resident[key])
             return self._resident[key]
         if victim is not None:
             self.evict(victim)
@@ -138,6 +140,7 @@ class TransferLifecycle:
                 slot.handle, slot.state = handle, State.LOADING
                 self._resident[key] = handle
                 self.counts['reserved'] += 1
+                if xt.active(): xt.transition(self, 'reserve', handle)
                 return handle
         raise WouldBlock('No physically reusable slot; poll/drain and retry')
 
@@ -161,6 +164,7 @@ class TransferLifecycle:
             raise ValueError('Invalid expert, origin or attribution')
         if key in self._resident:
             self.counts['duplicate_admissions'] += 1
+            if xt.active(): xt.transition(self, 'duplicate', self._resident[key])
             return self._resident[key]
         old = self._slot(retiring)
         if old.state != State.RETIRING:
@@ -182,6 +186,7 @@ class TransferLifecycle:
         self._resident[key] = handle
         self.counts['reserved'] += 1
         self.counts['ordered_replacements'] += 1
+        if xt.active(): xt.transition(self, 'reserve_ordered', handle)
         return handle
 
     @staticmethod
@@ -196,6 +201,7 @@ class TransferLifecycle:
         self._validate_event(event)
         slot.event, slot.submitted = event, True
         self.counts['submitted'] += 1
+        if xt.active(): xt.transition(self, 'submit', handle)
 
     def demand(self, key):
         self._live()
@@ -222,6 +228,7 @@ class TransferLifecycle:
             self.counts['dependency_acquisitions'] += 1
         self._next_reader += 1
         slot.readers[self._next_reader] = None
+        if xt.active(): xt.transition(self, 'acquire', handle, safe_via_dependency=slot.state == State.LOADING, reader_id=self._next_reader)
         self.counts['acquired'] += 1
         return self._next_reader
 
@@ -231,6 +238,7 @@ class TransferLifecycle:
             raise LifecycleError('Unknown or already released reader')
         self._validate_event(event)
         slot.readers[reader] = event
+        if xt.active(): xt.transition(self, 'release', handle, reader_id=reader)
 
     def evict(self, handle, *, reap=True):
         slot = self._slot(handle)
@@ -241,6 +249,7 @@ class TransferLifecycle:
         self._resident.pop(handle.key)
         slot.state = State.RETIRING
         self.counts['evicted'] += 1
+        if xt.active(): xt.transition(self, 'evict', handle)
         if reap:
             self.poll()
 
@@ -250,6 +259,7 @@ class TransferLifecycle:
                 self._poll_record(slot.predecessor)
                 if slot.predecessor.state == State.EMPTY:
                     slot.predecessor = None
+                    if xt.active(): xt.transition(self, 'predecessor_retired', slot.handle)
             self._poll_record(slot)
 
     def _poll_record(self, slot):
@@ -257,6 +267,7 @@ class TransferLifecycle:
             return
         if slot.submitted and not slot.settled and slot.event.query():
             slot.settled = True
+            if xt.active(): xt.transition(self, 'completion_observed', slot.handle, failed=slot.event.error is not None)
             failed = slot.event.error is not None
             self.counts['failed' if failed else 'completed'] += 1
             slot.event = None
@@ -264,21 +275,27 @@ class TransferLifecycle:
                 if self._resident.get(slot.handle.key) is slot.handle:
                     self._resident.pop(slot.handle.key)
                 slot.state = State.RETIRING
+                if xt.active(): xt.transition(self, 'failed', slot.handle)
         # Even a spuriously early successor event cannot bypass old readers.
         if slot.state == State.LOADING and slot.settled and slot.predecessor is None:
             slot.state = State.READY
+            if xt.active(): xt.transition(self, 'ready', slot.handle)
         for reader, event in list(slot.readers.items()):
             if event is not None and event.query():
                 if event.error is not None:
                     raise LifecycleError('Reader failure: safe completion requires backend recovery')
                 del slot.readers[reader]
+                if xt.active(): xt.transition(self, 'reader_completed', slot.handle, reader_id=reader)
                 self.counts['readers_completed'] += 1
         if (slot.state == State.RETIRING and not slot.readers and slot.predecessor is None
                 and (not slot.submitted or slot.settled)):
             if not slot.submitted:
                 self.counts['canceled_before_submit'] += 1
+                if xt.active(): xt.transition(self, 'canceled_before_submit', slot.handle)
             generation = slot.generation
+            retired = slot.handle
             slot.__dict__.update(_Slot(generation=generation).__dict__)
+            if xt.active(): xt.transition(self, 'empty', retired)
 
     def reset(self, *, warm=False):
         return self._drain('warm' if warm else 'cold')
@@ -311,6 +328,7 @@ class TransferLifecycle:
                 if slot.state == State.READY:
                     self.evict(slot.handle)
         self.closed = operation == 'close'
+        if xt.active(): xt.transition(self, 'drain.'+operation)
         self._control = None
         return True
 

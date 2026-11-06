@@ -1,4 +1,5 @@
 """Isolated fixed-buffer transfer backend; never selected by live vLLM loading."""
+from . import execution_trace as xt
 import os
 import threading
 from contextlib import contextmanager
@@ -93,12 +94,13 @@ class TransferBackend:
             def operation():
                 with torch.profiler.record_function('vpr.'+name):return original()
         sink = self.debug_trace
-        if sink is None and self.metrics is None:
+        if sink is None and self.metrics is None and not xt.active():
             return operation()
         start = perf_counter_ns()
         if sink is not None:sink(dict(operation=name, phase='start', timestamp_ns=start))
         try:
-            return operation()
+            with xt.scope('backend.'+name, __name__):
+                return operation()
         finally:
             end = perf_counter_ns()
             event=dict(operation=name, phase='end', timestamp_ns=end, duration_ns=end-start)
@@ -158,6 +160,8 @@ class TransferBackend:
         if self.mode == 'sync':
             self.lifecycle.load_synchronously(self.store, handle)
             return handle
+        if xt.active():
+            xt.emit('transfer.enqueue', __name__, transfer_id=f'load{handle.load_id}', layer_id=key[0], expert_id=key[1], cache_slot_id=handle.slot, slot_generation=handle.generation, cuda_stream=str(self.transfer_stream.cuda_stream), device=str(self.store.device), measurement_kind='host_enqueue', payload={'reason':origin,'bytes':self.store.slot_bytes,'source':'pinned_cpu','destination':'fixed_gpu_slot','predecessor_load_id':retiring.load_id if retiring else None})
         completion = _CudaCompletion(self, handle)
         self._traced('lifecycle.submit', lambda: self.lifecycle.submit(handle, completion))
         if self.metrics is not None:self.metrics.submitted(handle,observation)
@@ -166,10 +170,12 @@ class TransferBackend:
             context = self._traced('stream.context_construct', lambda: torch.cuda.stream(self.transfer_stream))
             with self._context('stream.context', context), torch.no_grad():
                 if self.metrics is not None:self.metrics.mark('copy_begin')
+                timing=xt.gpu_start(f'load{handle.load_id}', 'transfer.copy', self.transfer_stream) if xt.active() else None
                 for index, (destination, source) in enumerate(zip(self.store.buffers, self.store.weights[key])):
                     target = self._traced(f'projection{index+1}.view', lambda: destination[handle.slot])
                     self._traced(f'load{handle.load_id}.{handle.origin}.projection{index+1}.copy', lambda: self._copy_tensor(target, source))
                 if self.metrics is not None:self.metrics.mark('copy_end')
+                xt.gpu_end(timing)
                 completion.record(self.transfer_stream)  # after BOTH projections
                 if self.metrics is not None:self.metrics.end(completion)
         self._cuda(enqueue)
@@ -192,6 +198,7 @@ class TransferBackend:
         def dependency(completion):
             if completion.handle is not handle or not completion.recorded:
                 raise LifecycleError('Unrecorded or mismatched transfer dependency')
+            if xt.active(): xt.emit('transfer.wait_dependency', __name__, transfer_id=f'load{handle.load_id}', layer_id=handle.key[0], expert_id=handle.key[1], cache_slot_id=handle.slot, dependencies=[f'load{handle.load_id}/ready'], payload={'safe_on_compute_stream_after_wait':True})
             self._cuda(lambda: self.compute_stream.wait_event(completion.event), 'compute.wait_ready')
         return self.lifecycle.acquire(handle,
             establish_dependency=dependency if self.mode == 'async' else None)
@@ -232,7 +239,8 @@ class TransferBackend:
         for completion in events:
             if completion is None or not completion.recorded:
                 raise LifecycleError('Mandatory progress requires established completions')
-            self._cuda(completion.event.synchronize, 'mandatory.predecessor_backpressure')
+            with xt.scope('mandatory.predecessor_wait', __name__, layer_id=handle.key[0], expert_id=handle.key[1], cache_slot_id=handle.slot, transfer_id=f'load{handle.load_id}'):
+                self._cuda(completion.event.synchronize, 'mandatory.predecessor_backpressure')
         self.lifecycle.poll()
         if self.lifecycle._slot(handle).predecessor is not None:
             raise LifecycleError('Predecessor failed to retire')

@@ -1,0 +1,459 @@
+From 56f0c3b2ed0a8b5043031680a1d003f11de471e9 Mon Sep 17 00:00:00 2001
+From: Styves Barros Miranda <styves.barros@gmail.com>
+Date: Fri, 6 Nov 2026 02:23:10 +0000
+Subject: [PATCH] Add opt-in request execution tracing at live runtime
+ boundaries
+
+---
+ .../layers/fused_moe/runner/moe_runner.py     | 17 ++---
+ vllm/model_executor/models/qwen3_moe.py       |  3 +
+ vllm/renderers/base.py                        |  4 ++
+ vllm/v1/core/sched/scheduler.py               | 13 ++++
+ vllm/v1/engine/core.py                        |  2 +
+ vllm/v1/engine/llm_engine.py                  |  4 ++
+ vllm/v1/worker/gpu/async_utils.py             |  2 +
+ vllm/v1/worker/gpu/model_runner.py            | 62 +++++++++++++------
+ vllm/v1/worker/gpu/proposal_identity.py       |  3 +
+ .../target_dependent_ar/speculator.py         |  9 +++
+ 10 files changed, 94 insertions(+), 25 deletions(-)
+
+diff --git a/vllm/model_executor/layers/fused_moe/runner/moe_runner.py b/vllm/model_executor/layers/fused_moe/runner/moe_runner.py
+index d220f8d..950d0bc 100644
+--- a/vllm/model_executor/layers/fused_moe/runner/moe_runner.py
++++ b/vllm/model_executor/layers/fused_moe/runner/moe_runner.py
+@@ -1,5 +1,6 @@
+ # SPDX-License-Identifier: Apache-2.0
+ # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
++from residency import execution_trace as xt
+ from collections.abc import Callable, Iterable
+ from contextlib import nullcontext
+ from typing import TYPE_CHECKING, cast
+@@ -626,12 +627,13 @@ class MoERunner(MoERunnerInterface):
+             )
+         else:
+             # Modular kernels: select experts first, then call routed_experts
+-            topk_weights, topk_ids = self.router.select_experts(
+-                hidden_states=hidden_states,
+-                router_logits=router_logits,
+-                topk_indices_dtype=self._quant_method.topk_indices_dtype,
+-                input_ids=input_ids,
+-            )
++            with xt.scope('router.select', __name__, gpu=True, layer_id=self.layer_id):
++                topk_weights, topk_ids = self.router.select_experts(
++                    hidden_states=hidden_states,
++                    router_logits=router_logits,
++                    topk_indices_dtype=self._quant_method.topk_indices_dtype,
++                    input_ids=input_ids,
++                )
+ 
+             fused_out = self.routed_experts.forward_modular(
+                 x=hidden_states,
+@@ -910,7 +912,8 @@ class MoERunner(MoERunnerInterface):
+                     self, hidden_states, self._combined_gate_weight, None
+                 )
+             else:
+-                router_logits, _ = self.gate(hidden_states)
++                with xt.scope('router.gate', __name__, gpu=True, layer_id=self.layer_id):
++                    router_logits, _ = self.gate(hidden_states)
+ 
+         with self._sequence_parallel_context():
+             # TODO(bnell): parts of the dispatch/combine steps will go away once
+diff --git a/vllm/model_executor/models/qwen3_moe.py b/vllm/model_executor/models/qwen3_moe.py
+index 870a082..d9d250d 100644
+--- a/vllm/model_executor/models/qwen3_moe.py
++++ b/vllm/model_executor/models/qwen3_moe.py
+@@ -23,6 +23,7 @@
+ # limitations under the License.
+ """Inference-only Qwen3MoE model compatible with HuggingFace weights."""
+ 
++from residency import execution_trace as xt
+ from collections.abc import Iterable
+ from itertools import islice
+ from typing import Any
+@@ -216,7 +217,9 @@ class Qwen3MoeSparseMoeBlock(nn.Module):
+             is_fused_checkpoint_transposed=is_fused_checkpoint_transposed,
+         )
+ 
++    @xt.observed('moe.layer', gpu=True)
+     def forward(self, hidden_states: torch.Tensor) -> torch.Tensor:
++        if xt.active(): xt.layer_entry(self.experts)
+         assert hidden_states.dim() <= 2, (
+             "Qwen3MoeSparseMoeBlock only supports 1D or 2D inputs"
+         )
+diff --git a/vllm/renderers/base.py b/vllm/renderers/base.py
+index e04bfa6..0b008d1 100644
+--- a/vllm/renderers/base.py
++++ b/vllm/renderers/base.py
+@@ -1,5 +1,6 @@
+ # SPDX-License-Identifier: Apache-2.0
+ # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
++from residency import execution_trace as xt
+ import asyncio
+ import time
+ import weakref
+@@ -625,6 +626,7 @@ class BaseRenderer(ABC, Generic[_T]):
+ 
+         return prompt
+ 
++    @xt.observed('prompt.tokenization')
+     def _tokenize_prompt(
+         self,
+         prompt: TextPrompt,
+@@ -636,6 +638,8 @@ class BaseRenderer(ABC, Generic[_T]):
+         if want_offsets:
+             kwargs = {**kwargs, "return_offsets_mapping": True}
+         encoding = tokenizer(prompt["prompt"], **kwargs)
++        if xt.active():
++            xt.emit('prompt.tokens', __name__, payload={'token_count':len(encoding['input_ids']), 'token_ids':encoding['input_ids'] if xt._sink.record_text else None, 'text':prompt['prompt'] if xt._sink.record_text else '[redacted]'})
+         return self._build_tokens_prompt(
+             encoding["input_ids"],
+             prompt,
+diff --git a/vllm/v1/core/sched/scheduler.py b/vllm/v1/core/sched/scheduler.py
+index 9e4bbb0..eda2039 100644
+--- a/vllm/v1/core/sched/scheduler.py
++++ b/vllm/v1/core/sched/scheduler.py
+@@ -1,5 +1,6 @@
+ # SPDX-License-Identifier: Apache-2.0
+ # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
++from residency import execution_trace as xt
+ import itertools
+ import time
+ from collections import defaultdict, deque
+@@ -1557,6 +1558,12 @@ class Scheduler(SchedulerInterface):
+ 
+         with record_function_or_nullcontext("schedule: update_after_schedule"):
+             self._update_after_schedule(scheduler_output)
++        if xt._sink is not None:
++            for rid in scheduler_output.num_scheduled_tokens:
++                if xt.select_internal(rid):
++                    self._vpr_trace_steps = getattr(self, '_vpr_trace_steps', 0)+1
++                    xt._sink.context.update(verification_pass_id=f'{rid}/pass{self._vpr_trace_steps}', proposal_id=xt.proposal_key(scheduler_output.proposal_identities.get(rid)))
++                    xt.emit('request.scheduled', __name__, payload={'scheduled_tokens':scheduler_output.num_scheduled_tokens[rid], 'draft_tokens':scheduler_output.scheduled_spec_decode_tokens.get(rid, [])})
+         return scheduler_output
+ 
+     def _build_kv_connector_meta(
+@@ -2106,6 +2113,7 @@ class Scheduler(SchedulerInterface):
+             if output_is_stale and request.drop_stale_output:
+                 continue
+ 
++            if xt._sink is not None: xt.select_internal(req_id)
+             req_index = model_runner_output.req_id_to_index[req_id]
+             generated_token_ids = (
+                 sampled_token_ids[req_index] if sampled_token_ids else []
+@@ -2152,6 +2160,10 @@ class Scheduler(SchedulerInterface):
+                         detailed=self.spec_decode_metrics_level == "detailed",
+                     )
+ 
++            if xt.active():
++                proposals=list(scheduled_spec_token_ids or [])
++                accepted=max(0,len(generated_token_ids)-1) if proposals else 0
++                xt.emit('tokens.decision', __name__, proposal_id=xt.proposal_key(scheduler_output.proposal_identities.get(req_id)), payload={'proposals':proposals, 'accepted_prefix':proposals[:accepted], 'accepted_length':accepted, 'first_rejected_position':accepted if accepted<len(proposals) else None, 'discarded_suffix':proposals[accepted+1:] if accepted<len(proposals) else [], 'replacement':generated_token_ids[-1] if proposals and accepted<len(proposals) and generated_token_ids else None, 'bonus':generated_token_ids[-1] if proposals and accepted==len(proposals) and generated_token_ids else None, 'sampled_tokens':list(generated_token_ids)})
+             # Free encoder inputs only after the step has actually executed.
+             if request.has_encoder_inputs:
+                 self._free_encoder_inputs(request)
+@@ -2200,6 +2212,7 @@ class Scheduler(SchedulerInterface):
+                 request.resumable = False
+                 stopped = True
+ 
++            if xt.active(): xt.emit('tokens.emitted', __name__, proposal_id=xt.proposal_key(scheduler_output.proposal_identities.get(req_id)), payload={'token_ids':list(new_token_ids), 'stopped':stopped, 'boundary':'scheduler after stop handling'})
+             routed_experts = None
+             should_emit_output = bool(
+                 new_token_ids or pooler_output is not None or stopped
+diff --git a/vllm/v1/engine/core.py b/vllm/v1/engine/core.py
+index 35cc8cc..22244ae 100644
+--- a/vllm/v1/engine/core.py
++++ b/vllm/v1/engine/core.py
+@@ -1,5 +1,6 @@
+ # SPDX-License-Identifier: Apache-2.0
+ # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
++from residency import execution_trace as xt
+ import gc
+ import os
+ import queue
+@@ -511,6 +512,7 @@ class EngineCore:
+         `request_wave`: indicate which wave of requests this is expected to
+         belong to in DP case
+         """
++        if xt.select_internal(request.request_id): xt.emit('request.core_received', __name__)
+         # Validate the request_id type.
+         if not isinstance(request.request_id, str):
+             raise TypeError(
+diff --git a/vllm/v1/engine/llm_engine.py b/vllm/v1/engine/llm_engine.py
+index 330c114..ac1e72a 100644
+--- a/vllm/v1/engine/llm_engine.py
++++ b/vllm/v1/engine/llm_engine.py
+@@ -1,6 +1,7 @@
+ # SPDX-License-Identifier: Apache-2.0
+ # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
+ 
++from residency import execution_trace as xt
+ import time
+ import weakref
+ from collections.abc import Callable, Mapping
+@@ -240,6 +241,7 @@ class LLMEngine:
+         prompt_text: str | None = None,
+         kv_hints: KvHintsEnvelope | None = None,
+     ) -> str:
++        if xt.select(request_id): xt.emit('request.engine_received', __name__)
+         # Validate the request_id type.
+         if not isinstance(request_id, str):
+             raise TypeError(f"request_id must be a string, got {type(request_id)}")
+@@ -286,6 +288,8 @@ class LLMEngine:
+         self.input_processor.assign_request_id(request)
+ 
+         req_id = request.request_id
++        if xt.select(req_id, external_id=request.external_req_id):
++            xt.emit('request.identity', __name__, payload={'external_id':request.external_req_id, 'internal_id':req_id})
+ 
+         # Use cloned params that may have been updated in process_inputs()
+         params = request.params
+diff --git a/vllm/v1/worker/gpu/async_utils.py b/vllm/v1/worker/gpu/async_utils.py
+index 0d64815..8750200 100644
+--- a/vllm/v1/worker/gpu/async_utils.py
++++ b/vllm/v1/worker/gpu/async_utils.py
+@@ -1,5 +1,6 @@
+ # SPDX-License-Identifier: Apache-2.0
+ # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
++from residency import execution_trace as xt
+ import contextlib
+ from collections.abc import Iterator
+ from dataclasses import dataclass, field
+@@ -182,6 +183,7 @@ class AsyncOutput(AsyncModelRunnerOutput):
+         for token_ids, num_tokens in zip(sampled_token_ids, num_sampled_tokens):
+             del token_ids[num_tokens:]
+         self.model_runner_output.sampled_token_ids = sampled_token_ids
++        if xt.active(): xt.emit('tokens.cpu_visible', __name__, payload={'tokens':sampled_token_ids, 'boundary':'existing copy_event synchronize completed'})
+ 
+         if self.sampling_mask_tensors is not None:
+             self.model_runner_output.sampling_masks = (
+diff --git a/vllm/v1/worker/gpu/model_runner.py b/vllm/v1/worker/gpu/model_runner.py
+index c643bec..8fb92f3 100644
+--- a/vllm/v1/worker/gpu/model_runner.py
++++ b/vllm/v1/worker/gpu/model_runner.py
+@@ -16,6 +16,7 @@ hidden. Prefer utility functions defined elsewhere and call them from here,
+ instead of embedding feature-specific logic directly.
+ """
+ 
++from residency import execution_trace as xt
+ import functools
+ import gc
+ import time
+@@ -1639,6 +1640,7 @@ class GPUModelRunner(LoRAModelRunnerMixin):
+         )
+         return block_tables, slot_mappings
+ 
++    @xt.observed('target.sampling', gpu=True)
+     def sample(
+         self,
+         hidden_states: torch.Tensor,
+@@ -1778,6 +1780,17 @@ class GPUModelRunner(LoRAModelRunnerMixin):
+         valid_dummy_state_slots: bool = False,
+         randomize_inputs: bool = False,
+     ) -> ModelRunnerOutput | IntermediateTensors | None:
++        if xt._sink is not None:
++            xt._sink.context['selected']=False
++            if not dummy_run and not is_profile:
++                for rid in scheduler_output.num_scheduled_tokens:
++                    if xt.select_internal(rid):
++                        xt.emit('target.received', __name__)
++                        execution=getattr(self.model, '_residency_execution', None)
++                        if execution is not None and not getattr(xt._sink, 'initial_cache_seen', False):
++                            xt.cache_snapshot(execution.cache, 'request.initial')
++                            xt._sink.initial_cache_seen=True
++                        break
+         if (tracker := self._proposal_tracker()) is not None:
+             tracker.begin_step(scheduler_output.proposal_identities,
+                                unsupported=dummy_run or is_profile)
+@@ -2078,6 +2091,10 @@ class GPUModelRunner(LoRAModelRunnerMixin):
+                         or bool(input_batch.is_prefilling_np[row])
+                         or self.adaptive_verification is not None)
+ 
++            if xt.active() and len(input_batch.req_ids)==1:
++                rid=input_batch.req_ids[0]
++                xt.begin_pass(rid, tokens[bounds[0]:bounds[1]], positions[bounds[0]:bounds[1]], prefill=bool(input_batch.is_prefilling_np[0]), proposal=scheduler_output.proposal_identities.get(rid))
++                xt.cache_snapshot(self.model._residency_execution.cache, 'pass.initial')
+             execution = getattr(self.model, '_residency_execution', None)
+             oracle_scores = None
+             trace = getattr(execution, 'oracle_trace', None)
+@@ -2128,7 +2145,8 @@ class GPUModelRunner(LoRAModelRunnerMixin):
+                     )
+                 else:
+                     # Eager (NONE): call the raw model directly.
+-                    model_output = self.model(**model_inputs)
++                    with xt.scope('target.forward', __name__, gpu=True):
++                        model_output = self.model(**model_inputs)
+ 
+         execution = getattr(self.model, '_residency_execution', None)
+         if execution is not None and getattr(execution, 'oracle_trace', None) is not None:
+@@ -2343,22 +2361,23 @@ class GPUModelRunner(LoRAModelRunnerMixin):
+                     self.sampler, input_batch.idx_mapping
+                 )
+             with use_workspace_lane(self._draft_workspace_lane):
+-                draft_tokens = self.speculator.propose(
+-                    input_batch,
+-                    attn_metadata,
+-                    slot_mappings_by_layer,
+-                    spec_hidden_states,
+-                    aux_hidden_states,
+-                    num_sampled,
+-                    num_rejected,
+-                    self.req_states.last_sampled_tokens,
+-                    self.req_states.next_prefill_tokens,
+-                    self.sampler.sampling_states.temperature.gpu,
+-                    self.sampler.sampling_states.seeds.gpu,
+-                    num_speculative_tokens=num_spec_tokens,
+-                    dp_sync_state=dp_sync_state,
+-                    mm_inputs=mm_inputs,
+-                )
++                with xt.scope('draft.invocation', __name__, gpu=True):
++                    draft_tokens = self.speculator.propose(
++                        input_batch,
++                        attn_metadata,
++                        slot_mappings_by_layer,
++                        spec_hidden_states,
++                        aux_hidden_states,
++                        num_sampled,
++                        num_rejected,
++                        self.req_states.last_sampled_tokens,
++                        self.req_states.next_prefill_tokens,
++                        self.sampler.sampling_states.temperature.gpu,
++                        self.sampler.sampling_states.seeds.gpu,
++                        num_speculative_tokens=num_spec_tokens,
++                        dp_sync_state=dp_sync_state,
++                        mm_inputs=mm_inputs,
++                    )
+             if num_spec_tokens < self.num_speculative_steps:
+                 draft_tokens[:, num_spec_tokens:] = -1
+             self.req_states.draft_tokens[input_batch.idx_mapping] = draft_tokens
+@@ -2385,18 +2404,25 @@ class GPUModelRunner(LoRAModelRunnerMixin):
+                     self._residency_spec_stats['proposals'] += len(proposed)
+                     self._residency_spec_stats['proposed_tokens'] += sum(
+                         sum(t >= 0 for t in row) for row in proposed)
++                    if xt.active():
++                        for row,rid in enumerate(input_batch.req_ids):
++                            for draft_position,token in enumerate(proposed[row]):
++                                xt.emit('draft.token', __name__, proposal_id=None, verification_position=draft_position, token_id=token, parent_operation_id=xt._sink.last_draft_operation, payload={'proposal_order':draft_position,'device_completion_time':'unavailable; observed at existing batch readback'})
++                            xt.emit('draft.proposed', __name__, proposal_id=None, parent_operation_id=xt._sink.last_draft_operation, payload={'token_ids':proposed[row], 'target_start':int(starts[row]), 'prefill':bool(input_batch.is_prefilling_np[row]), 'order':list(range(len(proposed[row])))})
+                     for row, rid in enumerate(input_batch.req_ids):
+                         identity = tracker.publish(rid, int(starts[row]), proposed[row],
+                             unsupported=bool(input_batch.is_prefilling_np[row])
+                             or self.adaptive_verification is not None)
+                         if identity is not None:
+                             envelopes[rid] = identity
++                            if xt.active(): xt._sink.context['proposal_id']=xt.proposal_key(identity)
+                             if hasattr(tracker, 'observer') and getattr(tracker.observer, 'enabled', True):
+                                 from time import perf_counter_ns
+                                 start_copy = perf_counter_ns()
+                                 steps = getattr(self.speculator, '_residency_features', None)
+                                 if steps is not None and len(steps) == 2:
+-                                    features = torch.stack(steps, dim=0)[:, row].float().cpu().numpy()
++                                    with xt.scope('ridge.feature_conversion', __name__):
++                                        features = torch.stack(steps, dim=0)[:, row].float().cpu().numpy()
+                                     copy_ns = perf_counter_ns()-start_copy
+                                     tracker.observer.publish(identity, features, copy_ns,
+                                         getattr(self.speculator, '_residency_capture_enqueue_ns', 0))
+diff --git a/vllm/v1/worker/gpu/proposal_identity.py b/vllm/v1/worker/gpu/proposal_identity.py
+index e32ca88..071af6d 100644
+--- a/vllm/v1/worker/gpu/proposal_identity.py
++++ b/vllm/v1/worker/gpu/proposal_identity.py
+@@ -1,5 +1,6 @@
+ # SPDX-License-Identifier: Apache-2.0
+ """CPU-only, fail-closed proposal metadata; never changes tokens or scheduling."""
++from residency import execution_trace as xt
+ from copy import deepcopy
+ from uuid import uuid4
+ 
+@@ -35,6 +36,7 @@ class ProposalTracker:
+                      request_id=request_id, sequence=self.sequence, target_start=start,
+                      tokens=list(tokens), positions=[start+1, start+2])
+         self.pending[request_id] = deepcopy(value)
++        if xt.active(): xt.emit('proposal.publish', __name__, proposal_id=xt.proposal_key(value), parent_operation_id=xt._sink.last_draft_operation, payload={'identity':value})
+         return value
+ 
+     def begin_step(self, echoed, *, unsupported=False):
+@@ -71,6 +73,7 @@ class ProposalTracker:
+                 and not getattr(self.observer, 'guided', False)):
+             self.observer.consume(envelope)  # Guided mode consumes at runner pass start.
+         self.matched[request_id] = envelope
++        if xt.active(): xt.emit('proposal.matched', __name__, proposal_id=xt.proposal_key(envelope), payload={'tokens':tokens,'positions':positions})
+         return deepcopy(envelope)
+ 
+ 
+diff --git a/vllm/v1/worker/gpu/spec_decode/target_dependent_ar/speculator.py b/vllm/v1/worker/gpu/spec_decode/target_dependent_ar/speculator.py
+index b640068..bc5b38c 100644
+--- a/vllm/v1/worker/gpu/spec_decode/target_dependent_ar/speculator.py
++++ b/vllm/v1/worker/gpu/spec_decode/target_dependent_ar/speculator.py
+@@ -1,5 +1,6 @@
+ # SPDX-License-Identifier: Apache-2.0
+ # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
++from residency import execution_trace as xt
+ from typing import Any
+ 
+ import torch
+@@ -162,6 +163,7 @@ class TargetDependentARSpeculator(DraftModelSpeculator):
+         self.on_multi_step_decode_end(self.max_num_reqs)
+ 
+     @torch.inference_mode()
++    @xt.observed('draft.generation', gpu=True)
+     def propose(
+         self,
+         input_batch: InputBatch,
+@@ -214,6 +216,7 @@ class TargetDependentARSpeculator(DraftModelSpeculator):
+         # request's query length to include any rejected positions. By doing so,
+         # we can also reuse the attention metadata (e.g., query_start_loc,
+         # seq_lens) of the target model.
++        if xt.active(): xt.emit('draft.input_preparation.start', __name__)
+         if aux_hidden_states:
+             assert self.method == "eagle3"
+             hidden_states = self.model.combine_hidden_states(
+@@ -280,6 +283,7 @@ class TargetDependentARSpeculator(DraftModelSpeculator):
+ 
+         self._prepare_eplb_forward(num_tokens)
+ 
++        if xt.active(): xt.emit('draft.input_preparation.end', __name__)
+         self.on_prefill_begin(num_reqs)
+         if prefill_batch_desc.cg_mode == CUDAGraphMode.FULL:
+             # Replay the full graph for draft prefill.
+@@ -371,6 +375,7 @@ class TargetDependentARSpeculator(DraftModelSpeculator):
+         return self.draft_tokens[:num_reqs]
+ 
+     @torch.inference_mode()
++    @xt.observed('draft.model', gpu=True)
+     def _run_model(
+         self,
+         num_tokens: int,
+@@ -436,6 +441,7 @@ class TargetDependentARSpeculator(DraftModelSpeculator):
+             hidden_states = ret_hidden_states
+         return last_hidden_states, hidden_states
+ 
++    @xt.observed('draft.first_step', gpu=True)
+     def _prefill(
+         self,
+         num_reqs: int,
+@@ -472,6 +478,7 @@ class TargetDependentARSpeculator(DraftModelSpeculator):
+             from time import perf_counter_ns
+             capture_start = perf_counter_ns()
+             self._residency_features.append(sample_hidden_states.detach().clone())
++            if xt.active(): xt.emit('ridge.feature.enqueued', __name__, payload={'shape':list(sample_hidden_states.shape), 'dtype':str(sample_hidden_states.dtype), 'device':str(sample_hidden_states.device), 'step':len(self._residency_features)-1}, measurement_kind='host_enqueue')
+             self._residency_capture_enqueue_ns += perf_counter_ns()-capture_start
+         self.draft_tokens[:num_reqs, 0] = self.sample_draft(
+             sample_hidden_states,
+@@ -631,6 +638,7 @@ class TargetDependentARSpeculator(DraftModelSpeculator):
+                 num_speculative_steps,
+             )
+ 
++    @xt.observed('draft.next_step', gpu=True)
+     def _generate_draft(
+         self,
+         num_reqs: int,
+@@ -660,6 +668,7 @@ class TargetDependentARSpeculator(DraftModelSpeculator):
+             from time import perf_counter_ns
+             capture_start = perf_counter_ns()
+             self._residency_features.append(sample_hidden_states.detach().clone())
++            if xt.active(): xt.emit('ridge.feature.enqueued', __name__, payload={'shape':list(sample_hidden_states.shape), 'dtype':str(sample_hidden_states.dtype), 'device':str(sample_hidden_states.device), 'step':len(self._residency_features)-1}, measurement_kind='host_enqueue')
+             self._residency_capture_enqueue_ns += perf_counter_ns()-capture_start
+         draft_tokens = self.sample_draft(
+             sample_hidden_states,
+-- 
+2.53.0
+

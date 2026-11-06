@@ -1,4 +1,5 @@
 """Post-routing eager execution boundary; no routing or acceptance decisions."""
+from . import execution_trace as xt
 import torch
 from contextlib import nullcontext
 
@@ -26,6 +27,9 @@ def execute_routed(scheduler, layer_id, hidden_states, topk_weights, topk_ids, k
     trace = getattr(scheduler, 'oracle_trace', None)
     if trace is not None:
         trace.layer(layer_id, rows)
+    if xt.active():
+        xt.routing(layer_id, rows, topk_weights)
+        xt.cache_snapshot(scheduler.cache, 'routed_layer_entry', locked=sorted(scheduler.locked), protected=sorted(scheduler.protected))
     scheduler.prepare_layer(layer_id)
     outputs = []
     try:
@@ -41,7 +45,9 @@ def execute_routed(scheduler, layer_id, hidden_states, topk_weights, topk_ids, k
             backend = scheduler.cache.transfer_backend
             context = torch.profiler.record_function(f'vpr.MoE.layer{layer_id}') if (
                 backend is not None and getattr(backend,'profile_ranges',False)) else nullcontext()
-            with context:
+            with context, xt.scope('expert.execute', __name__, gpu=True, layer_id=layer_id):
+                if xt.active():
+                    xt.emit('expert.group', __name__, layer_id=layer_id, payload={'start_row':start, 'end_row':end, 'mapping':mapping})
                 output = kernel(hidden_states[start:end], scheduler.cache.store.buffers,
                                 topk_weights[start:end], remapped)
             # Copy in case callback returned a view into reusable scratch memory.

@@ -37,5 +37,10 @@
   "async_execution_patch": "patches/cpu_expert_loading/0010-live-async-cleanup.patch",
   "async_execution_base_commit": "6518797e215dd2304f7fff46e310e77b9a742a84",
   "async_execution_feature_commit": "8f444ccaf6c5e5181ec6e15f5bb8c58da3f7c253",
-  "async_execution_validation": "experiments/async_inference_c4d_v1/verification.json"
+  "async_execution_validation": "experiments/async_inference_c4d_v1/verification.json",
+  "execution_trace_base_commit": "144d22bf22f066bb78ee6f615b5166ca49b56162",
+  "execution_trace_feature_commit": "56f0c3b2ed0a8b5043031680a1d003f11de471e9",
+  "execution_trace_patch": "patches/cpu_expert_loading/0011-execution-tracing.patch",
+  "execution_trace_validation": "CPU-only; no real-model GPU tracing run",
+  "execution_trace_synthetic": "experiments/execution_trace_synthetic_v4/execution_report.md"
 }

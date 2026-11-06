@@ -1,6 +1,7 @@
 """Fixed-allocation expert storage. Policy lives in scheduler.py."""
 from __future__ import annotations
 
+from . import execution_trace as xt
 import torch
 from time import perf_counter_ns
 
@@ -51,6 +52,7 @@ class TorchExpertStore:
         from .cuda_transfer import open_transfer_backend
         return open_transfer_backend(self, mode, debug_trace=debug_trace)
 
+    @xt.observed('store.synchronize')
     def synchronize(self):
         # Conservative device synchronization also fences a previous consumer
         # before a slot is reused, including callbacks using another stream.
@@ -120,13 +122,18 @@ class ExpertCache:
             self.recency.pop(victim, None)
             self.load_origin.pop(victim, None)
             self.evictions += 1
+            if xt.active(): xt.cache_snapshot(self, 'sync.eviction', victim=victim)
         else:
             slot = next(i for i in range(self.capacity) if i not in self.resident.values())
         # Publish only after all tensors have arrived; failed copies leave a
         # free slot, never a mapping to partially overwritten weights.
+        if xt.active():
+            xt.emit('transfer.sync.reserved', __name__, layer_id=key[0], expert_id=key[1], cache_slot_id=slot, transfer_id=f'sync{load_id}', payload={'reason':kind, 'bytes':self.store.slot_bytes, 'source':'pinned_cpu', 'destination':str(self.store.device)})
+            xt.cache_snapshot(self, 'sync.reserved', reservation={'slot_id':slot, 'layer_id':key[0], 'expert_id':key[1], 'state':'RESERVED'})
         self.store.timing_kind = kind
         try:
-            self.store.load(key, slot)
+            with xt.scope('transfer.sync.copy', __name__, gpu=True, transfer_id=f'sync{load_id}', layer_id=key[0], expert_id=key[1], cache_slot_id=slot):
+                self.store.load(key, slot)
         finally:
             self.store.timing_kind = 'unclassified'
         self.resident[key] = slot
@@ -135,6 +142,9 @@ class ExpertCache:
         self.loads += 1
         self.tracker.loaded(key, load_id, kind)
         self.touch(key)
+        if xt.active():
+            xt.emit('transfer.sync.ready', __name__, transfer_id=f'sync{load_id}', layer_id=key[0], expert_id=key[1], cache_slot_id=slot)
+            xt.cache_snapshot(self, 'sync.ready')
         return slot
 
     def _admit_async(self, key, victim, kind):
@@ -162,6 +172,7 @@ class ExpertCache:
         self.peak_occupancy = max(self.peak_occupancy,len(self.resident))
         self.tracker.loaded(key,load_id,kind)
         self.touch(key)
+        if xt.active(): xt.cache_snapshot(self, 'async.logical_mapping')
         return handle.slot
 
     def acquire_group(self, keys):
