@@ -58,6 +58,9 @@ def merge(records):
 
 def validate(events):
     issues=[]
+    for required_type in ('request.submitted', 'request.completed', 'run.metadata', 'run.worker_metadata'):
+        if not any(e['event_type']==required_type for e in events):
+            issues.append(dict(level='gap', message=f'Missing {required_type}; capture completeness unverified', event_id=None))
     def issue(level, message, e=None):
         issues.append(dict(level=level, message=message, event_id=e.get('event_id') if e else None))
     seen=set(); last={}; proposals={}; predictions=set(); transfers={}; slots={}; sampled={}
@@ -350,12 +353,15 @@ def report(events, issues, decoder=lambda t:'text unavailable'):
     return '\n'.join(lines)
 
 
-def finalize(directory, decoder=lambda t:'text unavailable'):
+def finalize(directory, decoder=lambda t:'text unavailable', *, output_directory=None):
     directory=Path(directory)
     records=[]
     for path in sorted(directory.glob('producer-*.jsonl')):
-        records.extend(json.loads(line) for line in path.read_text().splitlines() if line)
+        with path.open() as stream:
+            records.extend(json.loads(line) for line in stream if line.strip())
     events=merge(records)
+    directory = Path(output_directory) if output_directory is not None else directory
+    directory.mkdir(parents=True, exist_ok=True)
     draft_proposals={e.get('parent_operation_id'):e['proposal_id'] for e in events if e['event_type']=='proposal.publish' and e.get('parent_operation_id')}
     operation_parents={e['operation_id']:e.get('parent_operation_id') for e in events if e.get('operation_id') and e['event_type'].endswith('.start')}
     for e in events:

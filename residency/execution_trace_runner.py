@@ -28,6 +28,17 @@ class TraceWorker:
             return xt.flush()
 
 
+def preserve_failure(xt, error):
+    """Attempt cleanup once, preserving the original exception and failed staging."""
+    if xt._sink is None or xt._sink.finalizing:
+        return
+    try:
+        xt.emit('request.error', __name__, payload={'error_type':type(error).__name__, 'incomplete':True})
+        xt.flush()
+    except BaseException as cleanup:
+        error.add_note(f'Trace cleanup failed: {type(cleanup).__name__}: {cleanup}')
+
+
 def parser():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--target',default='models/qwen3-target')
@@ -115,10 +126,7 @@ def run(args):
         _,issues=finalize(output,lambda token:tokenizer.decode([token],skip_special_tokens=False) if args.record_text else '[redacted]')
         print(json.dumps({'output_directory':str(output),'tokens':len(ids),'validation':issues},indent=2))
     except BaseException as error:
-        xt.emit('request.error',__name__,payload={'error_type':type(error).__name__, 'incomplete':True})
-        # Preserve frontend observations without masking the original engine error.
-        if xt._sink is not None and xt._sink.flushed_path is None:
-            xt.flush()
+        preserve_failure(xt, error)
         raise
     finally:
         if llm is not None: llm.llm_engine.engine_core.shutdown()

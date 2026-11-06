@@ -44,6 +44,8 @@ class Collector:
         self.max_passes = int(os.getenv('VPR_TRACE_MAX_PASSES', '16'))
         self.max_gpu = 20000
         self.flushed_path = None
+        self.finalizing = False
+        self.partial_path = None
         self.last_draft_operation = None
         self.load_contexts = {}
         self.proposal_origins = {}
@@ -51,7 +53,7 @@ class Collector:
     def emit(self, event_type, *, source, **fields):
         start = time.monotonic_ns()
         with self.lock:
-            if self.capped:
+            if self.capped or self.finalizing:
                 return None
             self.sequence += 1
             values = {**self.context, **_context.get(), **fields}
@@ -100,14 +102,27 @@ class Collector:
             return event['event_id']
 
     def flush(self):
-        if self.flushed_path is not None:
-            return self.flushed_path
-        self.directory.mkdir(parents=True, exist_ok=True)
-        path = self.directory / f'producer-{self.producer}.jsonl'
-        with self.lock, path.open('x') as stream:
-            stream.write('\n'.join(self.records)+'\n')
-        self.flushed_path = str(path)
-        return str(path)
+        with self.lock:
+            if self.flushed_path is not None:
+                return self.flushed_path
+            self.finalizing = True
+            self.directory.mkdir(parents=True, exist_ok=True)
+            path = self.directory / f'producer-{self.producer}.jsonl'
+            # Failed staging files remain available for diagnosis. Each retry gets
+            # a fresh staging path; only a fully synced file can become canonical.
+            if path.exists():
+                raise FileExistsError(f'Trace producer collision: {path}')
+            partial = self.directory / f'producer-{self.producer}.{uuid.uuid4().hex}.partial'
+            self.partial_path = str(partial)
+            with partial.open('x') as stream:
+                for record in self.records:
+                    stream.write(record+'\n')
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.link(partial, path)  # atomic publication, never replaces an owner
+            self.flushed_path = str(path)
+            partial.unlink()
+            return str(path)
 
 
 def configure(directory, request_id, **kwargs):
@@ -333,6 +348,19 @@ def resolve_deep():
     _deep_weights.clear()
 
 
+def _after_fork():
+    global _sink, _context, _deep_weights
+    previous = _sink
+    _context = contextvars.ContextVar('vpr_trace_context', default={})
+    _deep_weights = []
+    _sink = None
+    if previous is not None:
+        configure(previous.directory, previous.request_id,
+                  max_events=previous.max_events, max_bytes=previous.max_bytes,
+                  record_text=previous.record_text, deep=previous.deep)
+
+
+os.register_at_fork(after_in_child=_after_fork)
 initialize()
 
 
@@ -355,6 +383,8 @@ def layer_entry(experts):
 
 def flush():
     if _sink is not None:
+        if _sink.finalizing:
+            return _sink.flush()
         emit('trace.overhead', __name__, payload={'collector_host_ns':_sink.overhead_ns,
              'events':len(_sink.records), 'serialized_bytes':_sink.size,
              'excludes':'payload construction, CUDA event overhead, diagnostic copies, finalization'})
