@@ -56,6 +56,35 @@ def merge(records):
     return result
 
 
+def decision_payload(event, inputs):
+    """Interpret scheduler placeholders using an earlier, same-pass input observation.
+
+    Never changes the recorded payload. Missing or mismatched evidence leaves the
+    original values intact so validation still detects contradictions.
+    """
+    p = event['payload']
+    proposals = p.get('proposals', [])
+    target = inputs.get(event.get('verification_pass_id'))
+    if (not proposals or any(t != -1 for t in proposals) or target is None
+            or target['producer_id'] != event['producer_id']
+            or target.get('proposal_id') != event.get('proposal_id')
+            or target['host_monotonic_ns'] >= event['host_monotonic_ns']):
+        return p
+    actual = target['payload'].get('tokens')
+    positions = target['payload'].get('positions', [])
+    if (target['payload'].get('phase') != 'verification' or actual is None
+            or len(actual) != len(proposals)+1 or any(t < 0 for t in actual)
+            or len(positions) != len(actual)
+            or positions != list(range(positions[0], positions[0]+len(positions)))):
+        return p
+    accepted = p['accepted_length']
+    resolved = actual[1:]
+    return dict(p, proposals=resolved, accepted_prefix=resolved[:accepted],
+                discarded_suffix=resolved[accepted+1:] if accepted < len(resolved) else [],
+                interpretation='scheduler placeholders resolved from same-pass target.inputs',
+                evidence_event_id=target['event_id'], recorded_proposals=proposals)
+
+
 def validate(events):
     issues=[]
     for required_type in ('request.submitted', 'request.completed', 'run.metadata', 'run.worker_metadata'):
@@ -63,6 +92,7 @@ def validate(events):
             issues.append(dict(level='gap', message=f'Missing {required_type}; capture completeness unverified', event_id=None))
     def issue(level, message, e=None):
         issues.append(dict(level=level, message=message, event_id=e.get('event_id') if e else None))
+    inputs={e['verification_pass_id']:e for e in events if e['event_type']=='target.inputs'}
     seen=set(); last={}; proposals={}; predictions=set(); transfers={}; slots={}; sampled={}
     incomplete=any(e['event_type']=='trace.limit' for e in events)
     required=('schema_version','event_id','producer_sequence','host_monotonic_ns','wall_time_utc','time_domain','source','request_id')
@@ -82,6 +112,7 @@ def validate(events):
         if kind=='prediction.consume' and proposal not in predictions: issue('gap','Consumed prediction publication not observed (possibly another producer/domain)',e)
         if kind=='target.inputs' and proposal in proposals and p.get('tokens') and p['tokens'][1:]!=proposals[proposal]: issue('violation','Verification tokens differ from proposal',e)
         if kind=='tokens.decision':
+            p=decision_payload(e, inputs)
             proposed=p['proposals']; accepted=p['accepted_length']; output=p['sampled_tokens']
             if accepted<0 or accepted>len(proposed) or p['accepted_prefix']!=proposed[:accepted] or output[:accepted]!=proposed[:accepted]: issue('violation','Invalid accepted prefix',e)
             if proposed and len(output)!=accepted+1: issue('violation','Speculative result lacks replacement/bonus',e)
@@ -165,6 +196,14 @@ def validate_associations(events):
                 issue('gap','Consumer pass has no prepared target input event',e)
             elif target.get('proposal_id')!=pid or target['payload'].get('phase')=='prefill':
                 issue('violation','Consumer input proposal mismatch or prefill consumption',e)
+            if pub is not None and target is not None:
+                identity=pub['payload']['identity']
+                if ('positions' in identity and target['payload'].get('positions', [])[1:] != identity['positions']):
+                    issue('violation','Consumer positions differ from published proposal',e)
+                prediction=predictions.get(pid)
+                if (prediction is not None and prediction['time_domain']==e['time_domain']
+                        and prediction['host_monotonic_ns']>=e['host_monotonic_ns']):
+                    issue('violation','Prediction consumed before publication',e)
             if origin==consumer and origin is not None:
                 issue('violation','Proposal consumed by its own origin forward',e)
             if pid not in predictions:
@@ -198,7 +237,9 @@ def token_text(tokens, decoder):
     return ', '.join(f'{t} `{cell(decoder(t))}`' for t in tokens)
 
 
-def report(events, issues, decoder=lambda t:'text unavailable'):
+def report(events, issues, decoder=lambda t:'text unavailable', *, compact=False):
+    if compact:
+        return compact_report(events, issues, decoder)
     bytype=defaultdict(list); bypass=defaultdict(list); predictions={}
     for e in events:
         bytype[e['event_type']].append(e)
@@ -242,7 +283,7 @@ def report(events, issues, decoder=lambda t:'text unavailable'):
     story=[e for e in events if e['event_type'].startswith(('request.','target.inputs','target.forward.','draft.','ridge.','prediction.','proposal.','tokens.'))]
     rows=[]
     for e in story:
-        p=e['payload']; kind=e['event_type']
+        p=decision_payload(e, {x['verification_pass_id']:x for x in bytype['target.inputs']}) if e['event_type']=='tokens.decision' else e['payload']; kind=e['event_type']
         detail=''
         if kind=='draft.token': detail=f"Draft position {e.get('verification_position')}: "+token_text([e['token_id']],decoder)
         elif kind=='draft.proposed': detail='Proposed '+token_text(p['token_ids'],decoder)+('; prefill proposal may lack usable identity' if p.get('prefill') else '')
@@ -306,7 +347,7 @@ def report(events, issues, decoder=lambda t:'text unavailable'):
         previous[producer]={s['slot_id']:s for s in e['payload']['slots']}
     lines+=table(['Event','Time','Transition','Changed slots'],deltas)
     if snapshots:
-        for label,e in [('Initial',snapshots[0]),('Final',snapshots[-1])]:
+        for label,e in [('First observed',snapshots[0]),('Last observed (not necessarily request final)',snapshots[-1])]:
             lines += [f'### {label} residency','',f'Full machine-readable snapshot: {ref(e)}.','']
             lines+=table(['Slot','State','Layer','Expert','Generation','Predecessor'],[(s['slot_id'],s['state'],s.get('layer_id'),s.get('expert_id'),s.get('generation'),bool(s.get('predecessor'))) for s in e['payload']['slots']])
     lines+=['### Prefetch usefulness and expert reuse','']
@@ -400,3 +441,33 @@ if __name__=='__main__':
     findings=validate([json.loads(line) for line in args.trace.read_text().splitlines() if line])
     print(json.dumps(findings,indent=2))
     raise SystemExit(1 if any(i['level']=='violation' for i in findings) else 0)
+
+
+def compact_report(events, issues, decoder):
+    """Bounded review surface; full low-level evidence remains in JSONL."""
+    inputs={e['verification_pass_id']:e for e in events if e['event_type']=='target.inputs'}
+    counts=Counter(e['event_type'] for e in events)
+    lines=['# Offline execution correctness audit', '',
+        '**Incomplete capture:** frontend submission/completion and run metadata are missing.', '',
+        'Scheduler -1 values are placeholders, not proposed token values. Decision interpretations below use earlier same-pass target inputs; original payloads remain unchanged in JSONL.', '',
+        'Times below are recorded host monotonic nanoseconds, not request-relative or GPU timestamps. Draft publication in an origin pass prepares a later consumer pass. Scheduler decision recording occurs after drafting, so recording order is not the sampling computation order.', '',
+        f"Events: {len(events)}; target passes: {len(inputs)}; Ridge published/consumed: {counts['prediction.publish']}/{counts['prediction.consume']}.", '',
+        'Emitted text: '+repr(''.join(decoder(t) for e in events if e['event_type']=='tokens.emitted' for t in e['payload']['token_ids']))+'. Frontend final output is unavailable.', '']
+    rows=[]
+    for pid,target in inputs.items():
+        group=[e for e in events if e.get('verification_pass_id')==pid]
+        decision=next((e for e in group if e['event_type']=='tokens.decision'),None)
+        p=decision_payload(decision,inputs) if decision else {}
+        drafts=[e for e in events if e.get('origin_pass_id')==pid and e['event_type']=='draft.proposed']
+        consume=[e for e in group if e['event_type']=='prediction.consume']
+        emitted=[t for e in group if e['event_type']=='tokens.emitted' for t in e['payload']['token_ids']]
+        rows.append((pid,target['payload']['positions'],target['payload']['tokens'],target.get('proposal_id'),[e['payload']['token_ids'] for e in drafts],len(consume),p.get('accepted_length'),p.get('sampled_tokens'),emitted))
+    lines+=table(['Pass','Input positions','Input IDs','Input proposal','Draft generated for later pass','Ridge consumed','Accepted count','Sampled IDs before stop','Emitted IDs'],rows)
+    selected={'request.scheduled','target.inputs','draft.proposed','proposal.publish','prediction.publish','proposal.matched','prediction.consume','tokens.decision','tokens.emitted'}
+    lines+=['## Causal evidence','']+table(['Event ID','Host ns','UTC','Type','Pass','Origin','Consumer','Proposal','Payload'],[(e['event_id'],e['host_monotonic_ns'],e['wall_time_utc'],e['event_type'],e.get('verification_pass_id'),e.get('origin_pass_id'),e.get('consumer_pass_id'),e.get('proposal_id'),decision_payload(e,inputs) if e['event_type']=='tokens.decision' else {k:v for k,v in e['payload'].items() if k!='rankings'}) for e in events if e['event_type'] in selected])
+    transitions=Counter(e['payload']['transition'] for e in events if e['event_type']=='cache.transition')
+    lines+=['## Cache and timing limits','',str(dict(transitions)), '',
+        f"{counts['router.rows']} router observations were captured. Cache transition timestamps are host observations; completion polls can lag physical completion. Transfer enqueue counts and payload bytes do not measure physical DMA bandwidth. LOADING demand establishes a dependency and does not prove a critical-path stall. Host and CUDA brackets are nested and must not be summed. Last observed residency is not a proven final snapshot.", '',
+        'Full rankings, routing, slot transitions and CUDA brackets are retained in execution_trace.jsonl. This report omits the repeated low-level ledger and event index for bounded human review.', '', '## Validation','']
+    lines+=table(['Class','Event','Finding'],[(i['level'],i.get('event_id'),i['message']) for i in issues])
+    return '\n'.join(lines)
