@@ -214,3 +214,33 @@ Only instrumentation/reporting is added. No weights, predictor coefficients,
 router/sampler logic, scheduling candidates, eviction policy, transfer ordering,
 or supported speculative configuration is changed. No packages are installed,
 installed vLLM sources edited, or GPU workloads run during implementation.
+
+## Correlation correction after Stage 2 review
+
+Generation records now use `origin_pass_id` for the target forward supplying the
+proposal state. `proposal_id` identifies the published proposal. Only an actual
+`prediction.consume` event assigns `consumer_pass_id`; generation records retain
+null consumers permanently. The report's relationship summary resolves later
+consumption separately without modifying event timestamps or pretending that
+consumption was known when scores were generated. Unused predictions stay
+explicitly unconsumed. Draft identity may be resolved from recorded operation
+ancestry after publication; that does not assign a future consumer.
+
+The synthetic fixture previously inherited a stale proposal ID for its second
+Ridge call. The collector also used `verification_pass_id` for generation events,
+which conflated the origin forward with a future consumer. Both event production
+and the report now distinguish those concepts. The worker establishes the trace
+pass before proposal matching, including observation-only consumption, without
+moving any inference or matching operation.
+
+An empty accepted prefix is explicitly rendered as `Accepted speculative tokens:
+0`, with rejected position/token, discarded suffix, replacement/bonus and a
+separate emitted-token event. It is never represented by the missing-data dash.
+
+Updated sample: `experiments/execution_trace_correlation_v2/execution_report.md`.
+It includes excluded prefill proposals, ordinary decode bootstrap, two full
+48-layer verification passes and a final unused prediction. Bootstrap contexts
+have no synthetic MoE measurements; their tables explicitly show unavailable.
+Validation checks origin mismatches, premature/duplicate consumption, prefill
+consumption/publication, and missing consumer target identity. No GPU validation
+has been performed.

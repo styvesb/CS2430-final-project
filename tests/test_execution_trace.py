@@ -153,6 +153,16 @@ class ExecutionTraceTests(unittest.TestCase):
         from residency.trace_synthetic import generate
         events,issues=generate(self.directory/'fixture')
         self.assertFalse([i for i in issues if i['level']=='violation'])
+        predictions=[e for e in events if e['event_type']=='prediction.publish']
+        consumed={e['proposal_id']:e for e in events if e['event_type']=='prediction.consume'}
+        for prediction in predictions:
+            self.assertIsNone(prediction['consumer_pass_id'])
+            if prediction['proposal_id'] in consumed:
+                use=consumed[prediction['proposal_id']]
+                self.assertNotEqual(prediction['origin_pass_id'],use['consumer_pass_id'])
+                self.assertLess(prediction['host_monotonic_ns'],use['host_monotonic_ns'])
+        self.assertEqual(len(consumed),2)
+        self.assertEqual(len(predictions),3)
         routes=[e for e in events if e['event_type']=='router.rows']
         self.assertEqual(len(routes),96)
         text=(self.directory/'fixture/execution_report.md').read_text()
@@ -204,6 +214,70 @@ class ExecutionTraceTests(unittest.TestCase):
         duration=self.events()[-1]
         self.assertEqual(duration['measurement_kind'],'cuda_elapsed')
         self.assertEqual(duration['payload']['duration_ms'],1.25)
+
+    def test_consecutive_origin_and_consumer_associations(self):
+        from residency.trace_report import validate_associations
+        xt.begin_pass('test',[9],[0])
+        for n in range(1,4):
+            identity=dict(worker='w',generation=0,sequence=n,tokens=[n,n+1])
+            pid=xt.proposal_key(identity)
+            xt._sink.context['proposal_id']=pid
+            xt.emit('proposal.publish',__name__,proposal_id=pid,payload={'identity':identity})
+            xt.emit('ridge.project.start',__name__)
+            xt.emit('prediction.publish',__name__,proposal_id=pid,payload={'rankings':xt.rankings([[1.]*128]*48)})
+            published=self.events()[-1]
+            self.assertEqual(published['origin_pass_id'],f'test/pass{n}')
+            self.assertIsNone(published['consumer_pass_id'])
+            self.assertIsNone(published['verification_pass_id'])
+            if n<3:
+                xt.begin_pass('test',[9,n,n+1],[0,1,2],proposal=identity)
+                xt.emit('prediction.consume',__name__,proposal_id=pid)
+                self.assertEqual(self.events()[-1]['consumer_pass_id'],f'test/pass{n+1}')
+        events=self.events()
+        self.assertEqual(validate_associations(events),[])
+        broken=copy.deepcopy(events)
+        consume=next(e for e in broken if e['event_type']=='prediction.consume')
+        consume['consumer_pass_id']='test/pass1'
+        self.assertTrue(any(i['level']=='violation' for i in validate_associations(broken)))
+        consume['consumer_pass_id']=None
+        self.assertTrue(any('unresolved consumer' in i['message'] for i in validate_associations(broken)))
+        self.assertIsNone(events[-1]['consumer_pass_id'])  # final prediction is unused
+
+    def test_prefill_exclusion_and_wrong_prediction_origin(self):
+        from residency.trace_report import validate_associations
+        xt.begin_pass('test',[9],[0],prefill=True)
+        xt.emit('draft.proposed',__name__,payload={'prefill':True,'token_ids':[1,2]})
+        self.assertIsNone(self.events()[-1]['proposal_id'])
+        identity=dict(worker='w',generation=0,sequence=1,tokens=[1,2]);pid=xt.proposal_key(identity)
+        xt.emit('proposal.publish',__name__,proposal_id=pid,payload={'identity':identity})
+        xt.emit('prediction.publish',__name__,proposal_id=pid,payload={'rankings':xt.rankings([[1.]*128]*48)})
+        xt.emit('prediction.consume',__name__,proposal_id=pid)
+        self.assertTrue(any('prefill' in i['message'] for i in validate_associations(self.events())))
+        events=self.events();events[-2]['origin_pass_id']='wrong'
+        self.assertTrue(any('origin differs' in i['message'] for i in validate_associations(events)))
+
+    def test_acceptance_counts_and_output_truncation(self):
+        for accepted in (0,1,2):
+            with self.subTest(accepted=accepted):
+                xt._sink.records.clear()
+                sampled=[10,11][:accepted]+[20]
+                xt.emit('tokens.decision',__name__,payload={'proposals':[10,11],
+                    'accepted_length':accepted,'accepted_prefix':[10,11][:accepted],
+                    'first_rejected_position':accepted if accepted<2 else None,
+                    'discarded_suffix':[10,11][accepted+1:] if accepted<2 else [],
+                    'replacement':20 if accepted<2 else None,'bonus':20 if accepted==2 else None,
+                    'sampled_tokens':sampled})
+                xt.emit('tokens.emitted',__name__,payload={'token_ids':sampled[:1]})
+                xt.emit('request.completed',__name__,payload={'token_ids':sampled[:1]})
+                events=self.events();issues=validate(events)
+                self.assertFalse([i for i in issues if i['level']=='violation'])
+                text=report(events,issues)
+                self.assertIn(f'Accepted speculative tokens: {accepted}',text)
+                self.assertIn('Emitted',text)
+                if accepted==0:
+                    self.assertIn('rejected token 10',text)
+                    self.assertIn('discarded speculative suffix [11]',text)
+
 
 
 if __name__=='__main__':unittest.main()

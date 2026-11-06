@@ -46,6 +46,7 @@ class Collector:
         self.flushed_path = None
         self.last_draft_operation = None
         self.load_contexts = {}
+        self.proposal_origins = {}
 
     def emit(self, event_type, *, source, **fields):
         start = time.monotonic_ns()
@@ -63,11 +64,29 @@ class Collector:
                 wall_time_utc=datetime.now(timezone.utc).isoformat(), time_domain=self.domain,
                 pid=os.getpid(), thread_id=threading.get_ident(), source=source,
                 request_id=self.request_id, verification_pass_id=None, proposal_id=None,
+                origin_pass_id=None, consumer_pass_id=None,
                 layer_id=None, verification_position=None, token_id=None, expert_id=None,
                 cache_slot_id=None, slot_generation=None, transfer_id=None, operation_id=None,
                 parent_operation_id=None, dependencies=[], device=None, cuda_stream=None,
                 measurement_kind='host_observation', payload=payload)
             event.update(values)
+            proposal = event.get('proposal_id')
+            current_pass = event.get('verification_pass_id')
+            if event_type == 'proposal.publish':
+                self.proposal_origins[proposal] = current_pass
+            if event_type.startswith(('draft.', 'ridge.', 'prediction.', 'proposal.')):
+                event['origin_pass_id'] = self.proposal_origins.get(proposal)
+                if event_type.startswith('draft.') or event_type == 'proposal.publish':
+                    event['origin_pass_id'] = current_pass
+                event['consumer_pass_id'] = current_pass if event_type == 'prediction.consume' else None
+                # Generation happens during an origin forward; it is not verification.
+                if event_type not in ('prediction.consume', 'prediction.missing', 'proposal.matched'):
+                    event['verification_pass_id'] = None
+                if event_type == 'ridge.feature.enqueued':
+                    event['origin_pass_id'] = current_pass
+                    event['proposal_id'] = None
+                if event_type.startswith('draft.') and 'proposal_id' not in fields:
+                    event['proposal_id'] = None
             # A detached serialization is also the bounded immutable snapshot boundary.
             encoded = json.dumps(event, allow_nan=False, separators=(',', ':'))
             if len(self.records) >= self.max_events-1 or self.size+len(encoded.encode()) > self.max_bytes-2048:

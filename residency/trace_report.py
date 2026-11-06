@@ -123,6 +123,53 @@ def validate(events):
         if state['submitted'] and not state['completed']: issue('uncertainty','Transfer completion not observed: '+str(tid))
     for kind in ('request.submitted','target.inputs','router.rows','tokens.emitted','request.completed'):
         if not any(e['event_type']==kind for e in events): issue('gap','Missing boundary: '+kind)
+    issues.extend(validate_associations(events))
+    return issues
+
+
+def validate_associations(events):
+    """Check identity consistency independently of presentation order/clock alignment."""
+    issues=[]
+    publications={e['proposal_id']:e for e in events if e['event_type']=='proposal.publish'}
+    predictions={e['proposal_id']:e for e in events if e['event_type']=='prediction.publish'}
+    inputs={e['verification_pass_id']:e for e in events if e['event_type']=='target.inputs'}
+    consumed={}
+    def issue(level,message,e):
+        issues.append(dict(level=level,message=message,event_id=e['event_id']))
+    for e in events:
+        kind=e['event_type']; pid=e.get('proposal_id'); origin=e.get('origin_pass_id'); consumer=e.get('consumer_pass_id')
+        pub=publications.get(pid)
+        if kind.startswith(('ridge.','prediction.')) and pid:
+            if pub is None:
+                issue('gap','Prediction/Ridge event has no proposal publication',e)
+            elif origin!=pub.get('origin_pass_id'):
+                issue('violation','Prediction origin differs from proposal origin',e)
+        if kind.startswith('ridge.') and not pid and not kind.startswith('ridge.feature.enqueued'):
+            issue('gap','Ridge event lacks resolved proposal identity',e)
+        if consumer is not None and kind!='prediction.consume':
+            issue('violation','Consumer assigned before actual prediction consumption',e)
+        if kind=='prediction.consume':
+            if not consumer:
+                issue('gap','Prediction consumption has unresolved consumer pass',e)
+                continue
+            if consumer!=e.get('verification_pass_id'):
+                issue('violation','Consumer differs from observed verification pass',e)
+            if pid in consumed:
+                issue('violation','Prediction consumed more than once',e)
+            consumed[pid]=consumer
+            target=inputs.get(consumer)
+            if target is None:
+                issue('gap','Consumer pass has no prepared target input event',e)
+            elif target.get('proposal_id')!=pid or target['payload'].get('phase')=='prefill':
+                issue('violation','Consumer input proposal mismatch or prefill consumption',e)
+            if origin==consumer and origin is not None:
+                issue('violation','Proposal consumed by its own origin forward',e)
+            if pid not in predictions:
+                issue('gap','Consumed prediction was never published',e)
+        if kind=='prediction.publish' and origin in inputs and inputs[origin]['payload'].get('phase')=='prefill':
+            issue('violation','Prefill-origin prediction entered normal Ridge publication',e)
+        if kind=='prediction.publish' and origin is None:
+            issue('gap','Published prediction has unresolved origin pass',e)
     return issues
 
 
@@ -187,6 +234,7 @@ def report(events, issues, decoder=lambda t:'text unavailable'):
         ('Validation',dict(Counter(i['level'] for i in issues)))])
     major=[e for e in events if e['event_type'] in ('request.submitted','request.engine_received','request.core_received','prompt.tokenization.start','prompt.tokenization.end','request.completed')]
     lines+=table(['Milestone','Relative time','UTC','Event'],[(e['event_type'],at(e),e['wall_time_utc'],ref(e)) for e in major])
+    lines+=table(['Proposal','Origin pass','Actual consuming pass (resolved from consumption event)'],[(pid,e.get('origin_pass_id'),next((c.get('consumer_pass_id') for c in bytype['prediction.consume'] if c.get('proposal_id')==pid),None) or 'unconsumed') for pid,e in predictions.items()])
     lines+=['## B. Execution story','', 'Events follow actual producer order and the verified common clock. An unaligned producer is ordered for display only; no cross-domain duration is asserted. Drafting follows target sampling and prepares a later target pass.','']
     story=[e for e in events if e['event_type'].startswith(('request.','target.inputs','target.forward.','draft.','ridge.','prediction.','proposal.','tokens.'))]
     rows=[]
@@ -200,11 +248,14 @@ def report(events, issues, decoder=lambda t:'text unavailable'):
         elif kind=='prediction.publish': detail='48-layer score rankings available; publication does not imply consumption'
         elif kind=='prediction.consume': detail='Matching prediction consumed once for this verification'
         elif kind=='prediction.discard': detail='Discarded: '+str(p.get('reason'))
-        elif kind=='tokens.decision': detail=f"Accepted {token_text(p['accepted_prefix'],decoder)}; first rejection {p['first_rejected_position']}; discarded suffix {p['discarded_suffix']}; replacement {p.get('replacement')}; bonus {p.get('bonus')}"
+        elif kind=='tokens.decision':
+            rejected=p.get('first_rejected_position')
+            rejected_token=p['proposals'][rejected] if rejected is not None else None
+            detail=f"Accepted speculative tokens: {p.get('accepted_length', 'unavailable')}; accepted prefix {p.get('accepted_prefix', 'unavailable')}; first rejection {rejected}; rejected token {rejected_token}; discarded speculative suffix {p.get('discarded_suffix', 'unavailable')}; replacement {p.get('replacement')}; bonus {p.get('bonus')}; sampled tokens {p['sampled_tokens']}"
         elif kind=='tokens.emitted': detail='Emitted '+token_text(p['token_ids'],decoder)
         elif kind.endswith('.end'): detail=str(p)
-        rows.append((ref(e),at(e),kind,e.get('verification_pass_id'),e.get('proposal_id'),detail))
-    lines+=table(['Event','Time','Boundary','Target pass','Proposal','Explanation'],rows)
+        rows.append((ref(e),at(e),kind,e.get('verification_pass_id'),e.get('origin_pass_id'),e.get('proposal_id'),e.get('consumer_pass_id') or '— (no consumption assertion)',detail))
+    lines+=table(['Event','Time','Boundary','Observed target pass','Origin pass','Proposal','Consumer known at event','Explanation'],rows)
     lines+=['## C. Layer analysis','', 'Each target pass has a 48-layer index. Missing measurements remain unavailable. Router rows are selections, while expert execution brackets cover grouped kernel submission. Display ranking ties use expert ID; scheduler selection uses its unchanged residency-aware tie-break.','']
     lines+=table(['Pass','Phase','Proposal'],[(f'[Pass {i+1}](#pass-{i+1})',e['payload']['phase'],e.get('proposal_id')) for i,e in enumerate(bytype['target.inputs'])])
     for pass_index,input_event in enumerate(bytype['target.inputs'],1):

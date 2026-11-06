@@ -42,5 +42,9 @@
   "execution_trace_feature_commit": "56f0c3b2ed0a8b5043031680a1d003f11de471e9",
   "execution_trace_patch": "patches/cpu_expert_loading/0011-execution-tracing.patch",
   "execution_trace_validation": "CPU-only; no real-model GPU tracing run",
-  "execution_trace_synthetic": "experiments/execution_trace_synthetic_v4/execution_report.md"
+  "execution_trace_synthetic": "experiments/execution_trace_synthetic_v4/execution_report.md",
+  "trace_correlation_base_commit": "56f0c3b2ed0a8b5043031680a1d003f11de471e9",
+  "trace_correlation_feature_commit": "fd3ff33995d4a25b1b2041435c969fae5cf3e91f",
+  "trace_correlation_patch": "patches/cpu_expert_loading/0012-trace-correlation.patch",
+  "trace_correlation_synthetic": "experiments/execution_trace_correlation_v2/execution_report.md"
 }

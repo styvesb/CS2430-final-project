@@ -29,10 +29,14 @@ def generate(directory):
         if not late: ev.complete(); life.poll()
         return h,ev
     scores=np.tile(np.arange(128,dtype=np.float32)[::-1],(48,1))
+    xt.begin_pass('synthetic',[9],[1],prefill=True)
+    xt.emit('draft.proposed',__name__,payload={'token_ids':[90,91], 'prefill':True, 'excluded_from_ridge':True})
+    xt.begin_pass('synthetic',[9],[1])  # ordinary decode bootstrap after excluded prefill proposal
     for passnum in range(2):
         identity['sequence']=passnum+1
         identity['tokens']=[10+passnum*2,11+passnum*2]
         proposal=xt.proposal_key(identity)
+        xt._sink.context['proposal_id']=proposal
         with xt.scope('draft.generation',__name__):
             xt.emit('draft.proposed',__name__,payload={'token_ids':identity['tokens'],'prefill':False})
         xt.emit('proposal.publish',__name__,proposal_id=proposal,payload={'identity':dict(identity)})
@@ -68,6 +72,12 @@ def generate(directory):
             'accepted_length':accepted,'first_rejected_position':accepted if accepted<2 else None,'discarded_suffix':identity['tokens'][accepted+1:] if accepted<2 else [],
             'replacement':20 if accepted<2 else None,'bonus':21 if accepted==2 else None,'sampled_tokens':sampled})
         xt.emit('tokens.emitted',__name__,payload={'token_ids':sampled,'stopped':passnum==1})
+    unused=dict(identity,sequence=3,tokens=[14,15])
+    proposal=xt.proposal_key(unused)
+    xt._sink.context['proposal_id']=proposal
+    xt.emit('proposal.publish',__name__,proposal_id=proposal,payload={'identity':unused})
+    xt.emit('prediction.publish',__name__,proposal_id=proposal,payload={'rankings':xt.rankings(scores)})
+    xt.emit('prediction.unused',__name__,proposal_id=proposal)
     xt.transition(life,'final')
     xt.emit('request.completed',__name__,payload={'token_ids':[20,12,13,21],'text':'synthetic tokens'})
     xt.flush()
