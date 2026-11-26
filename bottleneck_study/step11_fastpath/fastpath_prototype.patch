@@ -1,0 +1,752 @@
+diff --git a/residency/cache.py b/residency/cache.py
+index 7f3f773..c7bdbf7 100644
+--- a/residency/cache.py
++++ b/residency/cache.py
+@@ -2,7 +2,9 @@
+ from __future__ import annotations
+ 
+ from . import execution_trace as xt
++import os
+ import torch
++from collections import OrderedDict
+ from time import perf_counter_ns
+ 
+ 
+@@ -38,6 +40,16 @@ class TorchExpertStore:
+             raise ValueError("Budget must hold at least one nonempty expert")
+         self.capacity = min(int(budget_bytes // self.slot_bytes), len(weights))
+         self.allocated_bytes = self.capacity * self.slot_bytes
++        # Optional paging (bottleneck prototype): split the pool into equal pages,
++        # each serving a contiguous layer range, so that all experts of one layer
++        # live in one page of VPR_EXPERT_PAGE_SLOTS slots and the fused kernel can
++        # be given that page alone. Unset or 0 keeps the single shared pool.
++        page = int(os.getenv('VPR_EXPERT_PAGE_SLOTS', '0'))
++        self.layer_count = 1 + max(key[0] for key in weights)
++        if page < 0 or (page and (self.capacity % page or self.capacity // page > self.layer_count)):
++            raise ValueError("Page size must divide capacity, with at most one page per layer")
++        self.page_slots = page or self.capacity
++        self.pages = self.capacity // self.page_slots
+         self.weights = {
+             key: tuple(t.detach().pin_memory() if pin_memory and self.device.type == "cuda"
+                        and not t.is_pinned() else t.detach() for t in tensors)
+@@ -47,6 +59,9 @@ class TorchExpertStore:
+                                          device=self.device) for shape, dtype in layout)
+         self.device = self.buffers[0].device
+ 
++    def page_of(self, key):
++        return key[0] * self.pages // self.layer_count
++
+     def open_transfer_backend(self, mode=None, *, debug_trace=None):
+         """Explicit isolated API only; existing runtime load() stays synchronous."""
+         from .cuda_transfer import open_transfer_backend
+@@ -88,8 +103,18 @@ class ExpertCache:
+         self.attribution_generation = 0
+         self.resident = {}
+         self.load_origin = {}
+-        self.recency = {}
++        # Ordered oldest-touch first, so the scheduler can find an LRU victim
++        # without scanning every resident expert.
++        self.recency = OrderedDict()
++        # Paged pool only: per-page recency (same order as recency, restricted
++        # to the page), which also gives each page's occupancy.
++        self.pages = getattr(store, 'pages', 1)
++        self.page_recency = [OrderedDict() for _ in range(self.pages)] if self.pages > 1 else None
+         self.clock = 0
++        # Optional dense residency bitmap (index layer*experts+expert), kept only
++        # when a scheduler asks for it (expected-next-use eviction).
++        self.resident_mask = None
++        self.mask_experts = 0
+         self.hits = self.misses = self.loads = self.evictions = 0
+         self.peak_occupancy = 0
+         from .load_tracking import LoadTracker
+@@ -99,13 +124,42 @@ class ExpertCache:
+     def capacity(self):
+         return self.store.capacity
+ 
++    @property
++    def group_capacity(self):
++        """Most distinct experts one layer's token group may hold at once."""
++        return self.store.page_slots if self.pages > 1 else self.capacity
++
++    def full_for(self, key):
++        """True when admitting key needs a victim: its page (or the pool) is full."""
++        if self.pages == 1:
++            return len(self.resident) == self.capacity
++        return len(self.page_recency[self.store.page_of(key)]) == self.store.page_slots
++
++    def enable_mask(self, layers, experts):
++        import numpy as np
++        self.resident_mask = np.zeros(layers * experts, dtype=bool)
++        self.mask_experts = experts
++        for layer, expert in self.resident:
++            self.resident_mask[layer * experts + expert] = True
++
++    def _mask(self, key, value):
++        if self.resident_mask is not None:
++            self.resident_mask[key[0] * self.mask_experts + key[1]] = value
++
+     def touch(self, key):
+         self.clock += 1
+         self.recency[key] = self.clock
++        self.recency.move_to_end(key)
++        if self.pages > 1:
++            page = self.page_recency[self.store.page_of(key)]
++            page[key] = self.clock
++            page.move_to_end(key)
+ 
+     def admit(self, key, victim=None, *, kind='unclassified'):
+         if self.transfer_backend is not None:
+             return self._admit_async(key, victim, kind)
++        if self.pages > 1:
++            raise RuntimeError('Paged slot pool requires the async transfer backend')
+         if key not in self.store.weights:
+             raise KeyError(key)
+         if key in self.resident:
+@@ -119,6 +173,7 @@ class ExpertCache:
+             self.store.timing[kind+'_eviction_wait_ns'] += perf_counter_ns()-start
+             self.tracker.evict(victim, dict(load_id=load_id, key=key, origin=kind))
+             slot = self.resident.pop(victim)
++            self._mask(victim, False)
+             self.recency.pop(victim, None)
+             self.load_origin.pop(victim, None)
+             self.evictions += 1
+@@ -137,6 +192,7 @@ class ExpertCache:
+         finally:
+             self.store.timing_kind = 'unclassified'
+         self.resident[key] = slot
++        self._mask(key, True)
+         self.peak_occupancy = max(self.peak_occupancy, len(self.resident))
+         self.load_origin[key] = 'unclassified'
+         self.loads += 1
+@@ -153,10 +209,11 @@ class ExpertCache:
+             return self.resident[key]
+         backend = self.transfer_backend
+         old = None
+-        if len(self.resident) == self.capacity:
+-            if victim not in self.resident:
++        if self.full_for(key):
++            if victim not in self.resident or (
++                    self.pages > 1 and self.store.page_of(victim) != self.store.page_of(key)):
+                 raise ValueError('Full cache needs the selected victim')
+-            old = backend.lifecycle.resident[victim]
++            old = backend.lifecycle.resident_handle(victim)
+             backend.make_reusable(old, speculative=kind == 'speculative')
+             backend.evict(old, reap=False)
+         attribution = Attribution('worker', self.attribution_generation, self.tracker.pass_id)
+@@ -165,13 +222,19 @@ class ExpertCache:
+         if old is not None:
+             self.tracker.evict(victim, dict(load_id=load_id,key=key,origin=kind))
+             self.resident.pop(victim);self.recency.pop(victim,None);self.load_origin.pop(victim,None)
++            if self.pages > 1: self.page_recency[self.store.page_of(victim)].pop(victim)
++            self._mask(victim, False)
+             self.evictions += 1
+         self.resident[key] = handle.slot
++        self._mask(key, True)
+         self.load_origin[key] = kind
+         self.loads += 1
+         self.peak_occupancy = max(self.peak_occupancy,len(self.resident))
+         self.tracker.loaded(key,load_id,kind)
+         self.touch(key)
++        if self.pages > 1 and (sum(map(len, self.page_recency)) != len(self.resident)
++                or handle.slot // self.store.page_slots != self.store.page_of(key)):
++            raise RuntimeError('Paged slot accounting diverged')
+         if xt.active(): xt.cache_snapshot(self, 'async.logical_mapping')
+         return handle.slot
+ 
+@@ -179,6 +242,11 @@ class ExpertCache:
+         if self.transfer_backend is None:
+             self.store.synchronize()
+             return
++        if self.transfer_backend.fast_groups():
++            new = [key for key in sorted(keys) if key not in self.readers]
++            for key, pair in zip(new, self.transfer_backend.acquire_group(new)):
++                self.readers[key] = pair
++            return
+         for key in sorted(keys):
+             if key in self.readers:
+                 continue  # Repeated ensure within one locked group shares its reader.
+@@ -189,10 +257,14 @@ class ExpertCache:
+         if self.transfer_backend is None:
+             self.store.synchronize()
+             return
++        if self.transfer_backend.fast_groups():
++            self.transfer_backend.release_group(list(self.readers.values()))
++            self.readers.clear()
++            return
+         for handle,reader in list(self.readers.values()):
+             self.transfer_backend.release(handle,reader)
+         self.readers.clear()
+-        self.transfer_backend.poll()
++        self.transfer_backend.poll(snapshot=False)
+ 
+     def drain_transfers(self, *, cold=False):
+         if self.transfer_backend is not None:
+@@ -200,4 +272,7 @@ class ExpertCache:
+             self.transfer_backend.drain('cold' if cold else 'warm')
+             if cold:
+                 self.resident.clear();self.recency.clear();self.load_origin.clear()
++                if self.pages > 1:
++                    for page in self.page_recency: page.clear()
++                if self.resident_mask is not None: self.resident_mask[:] = False
+             self.attribution_generation += 1
+diff --git a/residency/cuda_transfer.py b/residency/cuda_transfer.py
+index cfc5a00..94b520d 100644
+--- a/residency/cuda_transfer.py
++++ b/residency/cuda_transfer.py
+@@ -42,6 +42,22 @@ class _CudaCompletion:
+         return self.recorded and self.backend._cuda(self.event.query, 'event.query')
+ 
+ 
++class _GroupCompletion(_CudaCompletion):
++    """One compute-stream event shared by all readers of a demand group.
++
++    Recorded after the group's kernel was enqueued, exactly where the per-reader
++    events are recorded; completion is monotonic, so a true query is remembered.
++    """
++    def __init__(self, backend):
++        super().__init__(backend, None)
++        self.done = False
++
++    def query(self):
++        if not self.done:
++            self.done = bool(super().query())
++        return self.done
++
++
+ class TransferBackend:
+     """Single CPU owner and one validated CUDA compute stream; no background worker.
+ 
+@@ -55,8 +71,12 @@ class TransferBackend:
+         self.metrics = None
+         self.owner_thread = threading.get_ident()
+         self.poisoned = None
+-        self.lifecycle = TransferLifecycle(store.capacity, max_readers=2*store.capacity)
++        self.lifecycle = TransferLifecycle(store.capacity, max_readers=2*store.capacity,
++            page_slots=getattr(store, 'page_slots', None), page_of=getattr(store, 'page_of', None))
+         self.compute_stream = self.transfer_stream = None
++        # Opt-in: one stream check, one poll and one reader event per demand group
++        # instead of per expert. Off by default; never used while tracing or metrics are on.
++        self.group_fastpath = mode == 'async' and os.getenv('VPR_GROUP_FASTPATH', '0') == '1'
+         if mode == 'async':
+             import torch
+             if store.device.type != 'cuda' or len(store.buffers) != 2:
+@@ -127,10 +147,11 @@ class TransferBackend:
+             self.poisoned = str(error)
+             raise LifecycleError('CUDA operation failed; backend poisoned') from error
+ 
+-    def poll(self):
++    def poll(self, *, snapshot=True):
+         self._check()
+         self.lifecycle.poll()
+-        return self.lifecycle.snapshot()
++        # The snapshot scans every slot; hot paths pass snapshot=False.
++        return self.lifecycle.snapshot() if snapshot else None
+ 
+     def load(self, key, origin, attribution, *, victim=None, retiring=None):
+         return self._traced('backend.load', lambda: self._load(key, origin, attribution, victim=victim, retiring=retiring))
+@@ -146,7 +167,8 @@ class TransferBackend:
+             def order(dependencies):
+                 for completion in dependencies:
+                     if (not isinstance(completion, _CudaCompletion) or completion.backend is not self
+-                            or completion.handle is not retiring or not completion.recorded):
++                            or (completion.handle is not retiring and not isinstance(completion, _GroupCompletion))
++                            or not completion.recorded):
+                         raise LifecycleError('Replacement dependency must be recorded for the retiring generation')
+                     self._cuda(lambda: self.transfer_stream.wait_event(completion.event),
+                                'transfer.wait_previous_reader_or_write')
+@@ -203,6 +225,26 @@ class TransferBackend:
+         return self.lifecycle.acquire(handle,
+             establish_dependency=dependency if self.mode == 'async' else None)
+ 
++    def fast_groups(self):
++        return (self.group_fastpath and self.metrics is None and self.debug_trace is None
++                and not xt.active())
++
++    def acquire_group(self, keys):
++        self._check()
++        def dependency(handle, completion):
++            if completion.handle is not handle or not completion.recorded:
++                raise LifecycleError('Unrecorded or mismatched transfer dependency')
++            self._cuda(lambda: self.compute_stream.wait_event(completion.event), 'compute.wait_ready')
++        return self.lifecycle.acquire_group(keys, dependency)
++
++    def release_group(self, pairs):
++        self._check()
++        if pairs:
++            event = _GroupCompletion(self)
++            event.record(self.compute_stream)
++            self.lifecycle.release_group(pairs, event)
++        self.lifecycle.poll()
++
+     def release(self, handle, reader):
+         self._check()
+         slot = self.lifecycle._slot(handle)
+diff --git a/residency/execution.py b/residency/execution.py
+index 4450f66..2175831 100644
+--- a/residency/execution.py
++++ b/residency/execution.py
+@@ -1,8 +1,13 @@
+ """Post-routing eager execution boundary; no routing or acceptance decisions."""
+ from . import execution_trace as xt
++import os
+ import torch
+ from contextlib import nullcontext
+ 
++# Opt-in: send each group's slot-ID tensor from pinned memory without blocking the host.
++# The copy is still ordered on the compute stream before the kernel that reads it.
++ASYNC_REMAP = os.getenv('VPR_ASYNC_REMAP', '0') == '1'
++
+ 
+ def execute_routed(scheduler, layer_id, hidden_states, topk_weights, topk_ids, kernel):
+     """kernel(x, slot_tensors, original_weights, remapped_ids) -> output.
+@@ -22,7 +27,8 @@ def execute_routed(scheduler, layer_id, hidden_states, topk_weights, topk_ids, k
+     rows = topk_ids.detach().cpu().tolist()
+     if any(not 0 <= e < scheduler.experts for row in rows for e in row):
+         raise ValueError("Router returned an invalid expert ID")
+-    if any(len(set(row)) > scheduler.cache.capacity for row in rows):
++    group_capacity = getattr(scheduler.cache, 'group_capacity', scheduler.cache.capacity)
++    if any(len(set(row)) > group_capacity for row in rows):
+         raise ValueError("Cache must fit a complete token's routed experts")
+     trace = getattr(scheduler, 'oracle_trace', None)
+     if trace is not None:
+@@ -36,19 +42,32 @@ def execute_routed(scheduler, layer_id, hidden_states, topk_weights, topk_ids, k
+         start = 0
+         while start < len(rows):
+             end, needed = start, set()
+-            while end < len(rows) and len(needed | set(rows[end])) <= scheduler.cache.capacity:
++            while end < len(rows) and len(needed | set(rows[end])) <= group_capacity:
+                 needed.update(rows[end])
+                 end += 1
+             mapping = scheduler.ensure_experts(layer_id, sorted(needed))
+-            remapped = torch.tensor([[mapping[e] for e in row] for row in rows[start:end]],
+-                                    dtype=topk_ids.dtype, device=topk_ids.device)
++            buffers, base = scheduler.cache.store.buffers, 0
++            page = getattr(scheduler.cache.store, 'page_slots', 0)
++            if getattr(scheduler.cache, 'pages', 1) > 1:
++                # Paged pool: this layer's experts all sit in one page, so hand the
++                # kernel a zero-copy view of that page and page-relative slot IDs.
++                base = min(mapping.values()) // page * page
++                if max(mapping.values()) >= base + page:
++                    raise RuntimeError('Layer experts span more than one slot page')
++                buffers = tuple(buffer[base:base + page] for buffer in buffers)
++            if ASYNC_REMAP and topk_ids.device.type == 'cuda':
++                remapped = torch.tensor([[mapping[e] - base for e in row] for row in rows[start:end]],
++                                        dtype=topk_ids.dtype).pin_memory().to(topk_ids.device, non_blocking=True)
++            else:
++                remapped = torch.tensor([[mapping[e] - base for e in row] for row in rows[start:end]],
++                                        dtype=topk_ids.dtype, device=topk_ids.device)
+             backend = scheduler.cache.transfer_backend
+             context = torch.profiler.record_function(f'vpr.MoE.layer{layer_id}') if (
+                 backend is not None and getattr(backend,'profile_ranges',False)) else nullcontext()
+             with context, xt.scope('expert.execute', __name__, gpu=True, layer_id=layer_id):
+                 if xt.active():
+                     xt.emit('expert.group', __name__, layer_id=layer_id, payload={'start_row':start, 'end_row':end, 'mapping':mapping})
+-                output = kernel(hidden_states[start:end], scheduler.cache.store.buffers,
++                output = kernel(hidden_states[start:end], buffers,
+                                 topk_weights[start:end], remapped)
+             # Copy in case callback returned a view into reusable scratch memory.
+             outputs.append(output.clone())
+diff --git a/residency/load_tracking.py b/residency/load_tracking.py
+index 1771304..9af9e20 100644
+--- a/residency/load_tracking.py
++++ b/residency/load_tracking.py
+@@ -4,6 +4,8 @@ from copy import deepcopy
+ 
+ 
+ class LoadTracker:
++    RESIDENT_SNAPSHOT_LIMIT = 256
++
+     def __init__(self, event_limit=128):
+         self.next_id = 0
+         self.pass_id = 0
+@@ -81,9 +83,12 @@ class LoadTracker:
+     def end_pass(self, aborted=False):
+         if self.pass_active:
+             self.counts['aborted_passes' if aborted else 'completed_passes'] += 1
++            # Diagnostic snapshot only. Copying every resident on every pass
++            # grows with cache size, so large caches record the count instead.
++            detailed = len(self.active) <= self.RESIDENT_SNAPSHOT_LIMIT
+             self.events.append(dict(event='pass_completion', pass_id=self.pass_id,
+-                                    aborted=aborted,
+-                                    residents=deepcopy(list(self.active.values()))))
++                                    aborted=aborted, resident_count=len(self.active),
++                                    residents=deepcopy(list(self.active.values())) if detailed else []))
+         self.pass_active = False
+         self.last_eviction.clear()
+         self.speculative_seen.clear()
+diff --git a/residency/scheduler.py b/residency/scheduler.py
+index 34a7fab..8e052f7 100644
+--- a/residency/scheduler.py
++++ b/residency/scheduler.py
+@@ -36,6 +36,12 @@ def measured_component(name):
+     return decorate
+ 
+ 
++# Expected-next-use eviction (opt-in, VPR_EVICTION_RULE=enu): prior use rate of an
++# unseen expert (mean experts used per layer per pass / experts) and its weight in passes.
++USE_RATE_PRIOR = 16.3 / 128
++USE_RATE_PRIOR_WEIGHT = 2.0
++
++
+ class ResidencyScheduler:
+     def __init__(self, cache, *, layers=48, experts=128, lookahead=4, predicted_per_layer=8, eviction_policy='default'):
+         if layers < 1 or experts < 1 or lookahead < 1 or not 0 <= predicted_per_layer <= experts:
+@@ -71,6 +77,49 @@ class ResidencyScheduler:
+         self.protected = set()
+         self.locked = set()
+         self.used = set()
++        self._victim_for = None  # key being admitted; selects the page in a paged pool
++        import os
++        self.eviction_rule = os.getenv('VPR_EVICTION_RULE', 'lru')
++        if self.eviction_rule not in ('lru', 'enu'):
++            raise ValueError('VPR_EVICTION_RULE must be lru or enu')
++        if self.eviction_rule == 'enu':
++            # Default victim = resident with the largest expected time to next use:
++            # layers until its layer runs again, plus one pass (all layers) for every
++            # further pass it is expected to stay unused, from its decayed use rate.
++            if eviction_policy != 'default':
++                raise ValueError('Expected-next-use eviction requires the default policy')
++            self.use_decay = float(os.getenv('VPR_EVICTION_DECAY', '0.9'))
++            if not 0 < self.use_decay <= 1:
++                raise ValueError('VPR_EVICTION_DECAY must be in (0, 1]')
++            index = np.arange(layers)
++            self._layer_of = np.repeat(index, experts)
++            distance = np.where(index[None, :] > index[:, None], index[None, :] - index[:, None],
++                                layers - (index[:, None] - index[None, :]))
++            self._distance = distance[:, self._layer_of].astype(np.float64)  # [running layer, key]
++            self._selected_mask = None
++            self._layer_used = set()
++            pages = getattr(cache, 'pages', 1)
++            self._page_masks = ([(self._layer_of * pages // layers) == page for page in range(pages)]
++                                if pages > 1 else None)
++            cache.enable_mask(layers, experts)
++            self._reset_use_rates()
++
++    def _reset_use_rates(self):
++        self._use_count = np.zeros(self.layers * self.experts)
++        self._layer_runs = np.zeros(self.layers)
++        self._rate_term = np.full(self.layers * self.experts, self.layers * (1.0 / USE_RATE_PRIOR - 1.0))
++
++    def _record_layer_use(self, layer):
++        lo = layer * self.experts
++        used = np.zeros(self.experts)
++        used[[key[1] for key in self._layer_used]] = 1.0
++        self._layer_used.clear()
++        count = self.use_decay * self._use_count[lo:lo + self.experts] + used
++        runs = self.use_decay * self._layer_runs[layer] + 1
++        self._use_count[lo:lo + self.experts] = count
++        self._layer_runs[layer] = runs
++        rate = (count + USE_RATE_PRIOR_WEIGHT * USE_RATE_PRIOR) / (runs + USE_RATE_PRIOR_WEIGHT)
++        self._rate_term[lo:lo + self.experts] = self.layers * (1.0 / rate - 1.0)
+ 
+     @measured_planning
+     def begin_pass(self, prediction_scores=None):
+@@ -97,6 +146,14 @@ class ResidencyScheduler:
+         if xt.active():
+             xt.emit('scheduler.selection', __name__, payload={'selected':sorted(self.selected),
+                 'tie_break':'score,resident,expert_id', 'lookahead':self.lookahead})
++        if self.eviction_rule == 'enu':
++            if not self.cache.resident:
++                self._reset_use_rates()  # a cold pool starts with no history
++            self._layer_used.clear()
++            self._selected_mask = None
++            if self.selected:
++                self._selected_mask = np.zeros(self.layers * self.experts, dtype=bool)
++                self._selected_mask[[l * self.experts + e for l, e in self.selected]] = True
+         self.active, self.current = True, 0
+         self.belady_group_index = 0
+         self.cache.tracker.begin_pass()
+@@ -120,7 +177,43 @@ class ResidencyScheduler:
+     @measured_component('victim_selection_ns')
+     def _victim(self, *, mandatory):
+         self.metrics['victim_selection_calls'] += 1
+-        candidates = set(self.cache.resident) - self.locked
++        paged = getattr(self.cache, 'pages', 1) > 1
++        if paged and (self.eviction_policy == 'belady' or self._victim_for is None):
++            raise RuntimeError('Paged pool needs the default policy and the key being admitted')
++        # Paged pool: only residents of the admitted key's page are candidates.
++        recency = (self.cache.page_recency[self.cache.store.page_of(self._victim_for)]
++                   if paged else self.cache.recency)
++        if self.eviction_rule == 'enu':
++            mask = self.cache.resident_mask.copy()
++            if int(mask.sum()) != len(self.cache.resident):
++                raise RuntimeError('Residency bitmap diverged from the cache')
++            for layer, expert in self.locked:
++                mask[layer * self.experts + expert] = False
++            if self._selected_mask is not None:
++                mask &= ~(self._selected_mask & (self._layer_of >= self.current))
++            if paged:
++                mask &= self._page_masks[self.cache.store.page_of(self._victim_for)]
++            if mask.any():
++                score = self._distance[min(self.current, self.layers - 1)] + self._rate_term
++                index = int(np.where(mask, score, -np.inf).argmax())
++                self.metrics['victim_candidates_examined'] += int(mask.sum())
++                return (index // self.experts, index % self.experts)
++        elif self.eviction_policy != 'belady':
++            # Fast path, same answer as the full minimum below: an unlocked,
++            # unprotected resident whose value is zero sorts before every other
++            # candidate, and among those the oldest touch wins. recency is kept
++            # oldest-first and its clock values are unique, so the first match
++            # is that minimum. Fall through to the full scan when none exists.
++            examined = 0
++            for key in recency:
++                examined += 1
++                if key in self.locked or key in self.protected:
++                    continue
++                if key in self.selected and key[0] >= self.current:
++                    continue
++                self.metrics['victim_candidates_examined'] += examined
++                return key
++        candidates = set(recency if paged else self.cache.resident) - self.locked
+         if not mandatory:
+             candidates -= self.protected
+         if not candidates:
+@@ -186,7 +279,8 @@ class ResidencyScheduler:
+                 if xt.active(): xt.emit('prefetch.skipped', __name__, layer_id=key[0], expert_id=key[1], payload={'reason':'resident_or_inflight'})
+                 continue
+             victim = None
+-            if len(self.cache.resident) == self.cache.capacity:
++            if self.cache.full_for(key):
++                self._victim_for = key
+                 victim = self._victim(mandatory=False)
+                 if victim is None:
+                     self.metrics['skipped_no_victim'] += 1
+@@ -224,7 +318,7 @@ class ResidencyScheduler:
+         # Atomic working-set contract: caller chunks tokens when a layer's
+         # union exceeds capacity. Existing in-flight demand cannot be evicted.
+         required = keys | self.locked
+-        if len(required) > self.cache.capacity:
++        if len(required) > self.cache.group_capacity:
+             raise ValueError("Demand exceeds slots; execute/release smaller token groups")
+         self.locked = required
+         if xt.active(): xt.cache_snapshot(self.cache, 'group.lock', locked=sorted(self.locked), protected=sorted(self.protected))
+@@ -240,7 +334,8 @@ class ResidencyScheduler:
+             else:
+                 self.cache.misses += 1
+                 victim = None
+-                if len(self.cache.resident) == self.cache.capacity:
++                if self.cache.full_for(key):
++                    self._victim_for = key
+                     victim = self._victim(mandatory=True)
+                     if victim is None:
+                         raise RuntimeError("No evictable slot")
+@@ -249,6 +344,8 @@ class ResidencyScheduler:
+                 self.metrics['mandatory_bytes'] += self.cache.store.slot_bytes
+             self.used.add(key)
+             self.cache.tracker.demand(key)
++        if self.eviction_rule == 'enu':
++            self._layer_used.update(keys)
+         start = perf_counter_ns()
+         with xt.scope('demand.acquire', __name__, gpu=True, layer_id=layer_id):
+             self.cache.acquire_group(keys)
+@@ -275,6 +372,8 @@ class ResidencyScheduler:
+         if not self.prepared:
+             raise RuntimeError("Layer was not prepared")
+         self.release_experts()
++        if self.eviction_rule == 'enu':
++            self._record_layer_use(layer_id)
+         self.current += 1
+         self.belady_group_index = 0
+         self.prepared = False
+diff --git a/residency/transfer_lifecycle.py b/residency/transfer_lifecycle.py
+index e54ad54..ad14c3f 100644
+--- a/residency/transfer_lifecycle.py
++++ b/residency/transfer_lifecycle.py
+@@ -3,6 +3,7 @@ from __future__ import annotations
+ 
+ from . import execution_trace as xt
+ from collections import Counter
++import heapq
+ from dataclasses import dataclass, field
+ from enum import Enum
+ from typing import Protocol
+@@ -85,7 +86,7 @@ class _Slot:
+ 
+ 
+ class TransferLifecycle:
+-    def __init__(self, capacity, *, max_readers=None):
++    def __init__(self, capacity, *, max_readers=None, page_slots=None, page_of=None):
+         if type(capacity) is not int or capacity < 1:
+             raise ValueError('Positive integer capacity required')
+         self.capacity = capacity
+@@ -94,6 +95,22 @@ class TransferLifecycle:
+             raise ValueError('Positive reader bound required')
+         self._slots = [_Slot() for _ in range(capacity)]
+         self._resident = {}
++        # Capacity-independent bookkeeping (same decisions as full scans):
++        # _attention holds the only slot indices whose poll can change state
++        # (LOADING, RETIRING, has readers or a retained predecessor); _empty is
++        # a min-heap of EMPTY slot indices, so reserve still takes the lowest;
++        # _reader_total mirrors the summed reader records of every slot.
++        self._attention = set()
++        # Paged pool: one heap per page; reserve takes the lowest EMPTY slot of
++        # the page that page_of(key) names. Default is one page (the whole pool).
++        self._page_slots = capacity if page_slots is None else page_slots
++        if (type(self._page_slots) is not int or self._page_slots < 1 or capacity % self._page_slots
++                or (self._page_slots != capacity and page_of is None)):
++            raise ValueError('Page size must divide capacity and come with a page function')
++        self._page_of = page_of if self._page_slots != capacity else None
++        self._empty = [list(range(start, start + self._page_slots))
++                       for start in range(0, capacity, self._page_slots)]
++        self._reader_total = 0
+         self._next_load = self._next_reader = 0
+         self.counts = Counter()
+         self._control = None
+@@ -115,6 +132,10 @@ class TransferLifecycle:
+     def resident(self):
+         return dict(self._resident)
+ 
++    def resident_handle(self, key):
++        """Current handle for one resident key, without copying the mapping."""
++        return self._resident[key]
++
+     def state(self, handle):
+         return self._slot(handle).state
+ 
+@@ -132,16 +153,21 @@ class TransferLifecycle:
+             return self._resident[key]
+         if victim is not None:
+             self.evict(victim)
+-        for index, slot in enumerate(self._slots):
+-            if slot.state == State.EMPTY:
+-                slot.generation += 1
+-                self._next_load += 1
+-                handle = LoadIdentity(key, index, slot.generation, self._next_load, origin, attribution)
+-                slot.handle, slot.state = handle, State.LOADING
+-                self._resident[key] = handle
+-                self.counts['reserved'] += 1
+-                if xt.active(): xt.transition(self, 'reserve', handle)
+-                return handle
++        heap = self._empty[self._page_of(key) if self._page_of is not None else 0]
++        while heap:
++            index = heapq.heappop(heap)
++            slot = self._slots[index]
++            if slot.state != State.EMPTY:
++                continue  # defensive: stale heap entry
++            slot.generation += 1
++            self._next_load += 1
++            handle = LoadIdentity(key, index, slot.generation, self._next_load, origin, attribution)
++            slot.handle, slot.state = handle, State.LOADING
++            self._resident[key] = handle
++            self._attention.add(index)
++            self.counts['reserved'] += 1
++            if xt.active(): xt.transition(self, 'reserve', handle)
++            return handle
+         raise WouldBlock('No physically reusable slot; poll/drain and retry')
+ 
+     def _records(self):
+@@ -183,6 +209,7 @@ class TransferLifecycle:
+                               origin, attribution)
+         self._slots[retiring.slot] = _Slot(generation=handle.generation, handle=handle,
+             state=State.LOADING, predecessor=old)
++        self._attention.add(retiring.slot)
+         self._resident[key] = handle
+         self.counts['reserved'] += 1
+         self.counts['ordered_replacements'] += 1
+@@ -220,7 +247,7 @@ class TransferLifecycle:
+             raise LifecycleError('Acquire requires READY or submitted LOADING')
+         if slot.state == State.LOADING and (not slot.submitted or establish_dependency is None):
+             raise WouldBlock('Transfer not ready')
+-        if sum(len(s.readers) for s in self._records()) >= self.max_readers:
++        if self._reader_total >= self.max_readers:
+             raise WouldBlock('Reader metadata bound reached')
+         if slot.state == State.LOADING:
+             # The backend establishes a GPU-side wait, not host completion.
+@@ -228,10 +255,55 @@ class TransferLifecycle:
+             self.counts['dependency_acquisitions'] += 1
+         self._next_reader += 1
+         slot.readers[self._next_reader] = None
++        self._reader_total += 1
++        self._attention.add(handle.slot)
+         if xt.active(): xt.transition(self, 'acquire', handle, safe_via_dependency=slot.state == State.LOADING, reader_id=self._next_reader)
+         self.counts['acquired'] += 1
+         return self._next_reader
+ 
++    def acquire_group(self, keys, establish_dependency):
++        """demand()+acquire() for a whole demand group with one poll (opt-in fast path).
++
++        Same reader records, dependencies and counters as the per-key calls; the
++        only difference is that slot states are observed once for the group.
++        """
++        self._live()
++        self.poll()
++        if self._reader_total + len(keys) > self.max_readers:
++            raise WouldBlock('Reader metadata bound reached')
++        acquired = []
++        for key in keys:
++            handle = self._resident.get(key)
++            if handle is None:
++                raise KeyError(key)
++            slot = self._slots[handle.slot]
++            if slot.handle is not handle or slot.state not in (State.LOADING, State.READY):
++                raise LifecycleError('Acquire requires READY or submitted LOADING')
++            if slot.state == State.LOADING:
++                if not slot.submitted:
++                    raise WouldBlock('Transfer not ready')
++                self.counts['in_flight_hits'] += 1
++                establish_dependency(handle, slot.event)
++                self.counts['dependency_acquisitions'] += 1
++            else:
++                self.counts['ready_hits'] += 1
++            self._next_reader += 1
++            slot.readers[self._next_reader] = None
++            self._reader_total += 1
++            self._attention.add(handle.slot)
++            self.counts['acquired'] += 1
++            acquired.append((handle, self._next_reader))
++        return acquired
++
++    def release_group(self, pairs, event):
++        """release() for every reader of a group, all bound to one completion event."""
++        self._validate_event(event)
++        for handle, reader in pairs:
++            slot = self._slot(handle)
++            if reader not in slot.readers or slot.readers[reader] is not None:
++                raise LifecycleError('Unknown or already released reader')
++            slot.readers[reader] = event
++
+     def release(self, handle, reader, event):
+         slot = self._slot(handle)
+         if reader not in slot.readers or slot.readers[reader] is not None:
+@@ -248,19 +320,32 @@ class TransferLifecycle:
+             raise WouldBlock('Execution acquisition not released')
+         self._resident.pop(handle.key)
+         slot.state = State.RETIRING
++        self._attention.add(handle.slot)
+         self.counts['evicted'] += 1
+         if xt.active(): xt.transition(self, 'evict', handle)
+         if reap:
+             self.poll()
+ 
+     def poll(self):
+-        for slot in self._slots:
++        # Slots outside _attention are EMPTY, or READY with no readers and no
++        # predecessor; polling those is a no-op, so visiting only _attention
++        # (in index order) is equivalent to the full scan.
++        if not self._attention:
++            return
++        for index in sorted(self._attention):
++            slot = self._slots[index]
+             if slot.predecessor is not None:
+                 self._poll_record(slot.predecessor)
+                 if slot.predecessor.state == State.EMPTY:
+                     slot.predecessor = None
+                     if xt.active(): xt.transition(self, 'predecessor_retired', slot.handle)
++            before = slot.state
+             self._poll_record(slot)
++            if slot.state == State.EMPTY and before != State.EMPTY:
++                heapq.heappush(self._empty[index // self._page_slots], index)
++            if (slot.predecessor is None and not slot.readers
++                    and slot.state in (State.EMPTY, State.READY)):
++                self._attention.discard(index)
+ 
+     def _poll_record(self, slot):
+         if slot.state == State.EMPTY:
+@@ -285,6 +370,7 @@ class TransferLifecycle:
+                 if event.error is not None:
+                     raise LifecycleError('Reader failure: safe completion requires backend recovery')
+                 del slot.readers[reader]
++                self._reader_total -= 1
+                 if xt.active(): xt.transition(self, 'reader_completed', slot.handle, reader_id=reader)
+                 self.counts['readers_completed'] += 1
+         if (slot.state == State.RETIRING and not slot.readers and slot.predecessor is None

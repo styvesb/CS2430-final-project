@@ -1,0 +1,53 @@
+         38525316 function calls (37581330 primitive calls) in 36.154 seconds
+
+   Ordered by: cumulative time
+   List reduced from 1010 to 45 due to restriction <45>
+
+   ncalls  tottime  percall  cumtime  percall filename:lineno(function)
+       50    0.000    0.000   36.386    0.728 core.py:1605(_process_engine_step)
+       50    0.001    0.000   36.384    0.728 core.py:659(step)
+      149    0.001    0.000   36.373    0.244 uniproc_executor.py:90(collective_rpc)
+      149    0.000    0.000   36.370    0.244 serial_utils.py:485(run_method)
+   345/99    0.001    0.000   36.369    0.367 _contextlib.py:120(decorate_context)
+       99    0.002    0.000   36.365    0.367 proposal_identity.py:82(wrapped)
+       50    0.000    0.000   36.112    0.722 uniproc_executor.py:119(execute_model)
+       50    0.000    0.000   36.110    0.722 worker_base.py:365(execute_model)
+       50    0.000    0.000   36.109    0.722 gpu_worker.py:1300(execute_model)
+       50    0.003    0.000   36.101    0.722 model_runner.py:1770(execute_model)
+32487/343    0.055    0.000   35.471    0.103 module.py:1774(_wrapped_call_impl)
+32487/343    0.090    0.000   35.470    0.103 module.py:1782(_call_impl)
+      147    0.000    0.000   35.458    0.241 decorators.py:524(__call__)
+       49    0.000    0.000   35.373    0.722 qwen3_moe.py:641(forward)
+       49    0.009    0.000   35.373    0.722 qwen3_moe.py:490(forward)
+     2352    0.019    0.000   35.342    0.015 qwen3_moe.py:414(forward)
+36446/19649    0.030    0.000   34.473    0.002 _ops.py:1267(__call__)
+2646/2450    0.005    0.000   34.056    0.014 execution_trace.py:214(wrapped)
+     2352    0.011    0.000   33.855    0.014 qwen3_moe.py:220(forward)
+     2352    0.024    0.000   33.820    0.014 moe_runner.py:690(forward)
+     2352    0.027    0.000   33.758    0.014 {built-in method torch._ops.vllm.moe_forward}
+     2352    0.008    0.000   33.731    0.014 moe_runner.py:118(_moe_forward)
+     2352    0.031    0.000   33.709    0.014 moe_runner.py:870(_forward_impl)
+     2352    0.019    0.000   33.475    0.014 moe_runner.py:599(_apply_quant_method)
+     2352    0.004    0.000   33.228    0.014 routed_experts.py:1351(forward_modular)
+     2352    0.003    0.000   33.222    0.014 cpu_backed.py:117(apply)
+     2352    0.024    0.000   33.217    0.014 vllm_storage.py:139(apply)
+     2352    0.120    0.000   33.189    0.014 execution.py:7(execute_routed)
+     2387    0.172    0.000   14.339    0.006 scheduler.py:239(ensure_experts)
+2495515/1773577    1.819    0.000   13.292    0.000 cuda_transfer.py:91(_traced)
+    45044    0.101    0.000   12.987    0.000 scheduler.py:171(_admit)
+    45044    0.028    0.000   12.861    0.000 cache.py:143(admit)
+    45044    0.478    0.000   12.833    0.000 cache.py:189(_admit_async)
+1954987/1909943    0.762    0.000   12.449    0.000 cuda_transfer.py:119(_cuda)
+     2396   10.522    0.004   10.522    0.004 {built-in method torch.tensor}
+    45044    0.038    0.000    7.811    0.000 cuda_transfer.py:137(load)
+    45044    0.049    0.000    7.721    0.000 cuda_transfer.py:138(<lambda>)
+    45044    0.219    0.000    7.672    0.000 cuda_transfer.py:140(_load)
+   137654    0.913    0.000    6.062    0.000 transfer_lifecycle.py:286(poll)
+     4753    0.016    0.000    5.651    0.001 scheduler.py:9(wrapped)
+     2387    0.055    0.000    5.600    0.002 cache.py:222(acquire_group)
+    45044    0.600    0.000    5.419    0.000 cuda_transfer.py:171(enqueue)
+     4753    0.302    0.000    5.413    0.001 scheduler.py:189(_advance)
+  1866439    1.719    0.000    4.974    0.000 transfer_lifecycle.py:307(_poll_record)
+     2352    0.006    0.000    4.850    0.002 scheduler.py:296(finish_layer)
+
+

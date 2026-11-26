@@ -1,0 +1,53 @@
+         7923381 function calls (7624168 primitive calls) in 11.011 seconds
+
+   Ordered by: internal time
+   List reduced from 1010 to 45 due to restriction <45>
+
+   ncalls  tottime  percall  cumtime  percall filename:lineno(function)
+     2361    3.125    0.001    3.125    0.001 {built-in method torch.tensor}
+     7497    0.270    0.000    0.270    0.000 {built-in method torch._C._disabled_torch_function_impl}
+280996/82553    0.229    0.000    2.207    0.000 cuda_transfer.py:110(_traced)
+     4753    0.219    0.000    0.617    0.000 scheduler.py:260(_advance)
+   135456    0.192    0.000    0.498    0.000 transfer_lifecycle.py:350(_poll_record)
+    16939    0.180    0.000    0.180    0.000 {method 'copy_' of 'torch._C.TensorBase' objects}
+    25169    0.167    0.000    0.269    0.000 {built-in method builtins.sorted}
+    19693    0.138    0.000    0.138    0.000 {built-in method torch.empty}
+     2352    0.124    0.000    8.262    0.004 execution.py:12(execute_routed)
+     8274    0.121    0.000    1.026    0.000 cuda_transfer.py:191(enqueue)
+     8274    0.108    0.000    2.370    0.000 cache.py:206(_admit_async)
+     2352    0.105    0.000    2.609    0.001 scheduler.py:310(ensure_experts)
+    42527    0.103    0.000    0.363    0.000 _utils.py:557(_get_device_index)
+     2450    0.100    0.000    0.100    0.000 {built-in method torch._ops._vllm_fa2_C.varlen_fwd}
+    15383    0.093    0.000    0.614    0.000 transfer_lifecycle.py:329(poll)
+32487/343    0.090    0.000   10.567    0.031 module.py:1782(_call_impl)
+     4900    0.088    0.000    0.088    0.000 {built-in method torch._ops._C.fused_add_rms_norm}
+     5543    0.086    0.000    0.410    0.000 jit.py:708(run)
+     2693    0.084    0.000    0.084    0.000 {method 'cpu' of 'torch._C.TensorBase' objects}
+    34253    0.081    0.000    0.480    0.000 __init__.py:1235(current_stream)
+181708/173434    0.080    0.000    1.836    0.000 cuda_transfer.py:138(_cuda)
+   597902    0.079    0.000    0.087    0.000 {built-in method builtins.isinstance}
+    16548    0.079    0.000    0.079    0.000 cuda_transfer.py:197(<lambda>)
+    35724    0.076    0.000    0.076    0.000 {method 'view' of 'torch._C.TensorBase' objects}
+    94900    0.075    0.000    0.075    0.000 {function Event.query at 0x7237e8758250}
+     4949    0.074    0.000    0.074    0.000 {built-in method torch._ops._C.rms_norm}
+     5543    0.073    0.000    0.080    0.000 {built-in method cuda_utils.launch}
+     2499    0.073    0.000    0.073    0.000 {built-in method torch.cat}
+     2352    0.073    0.000    0.889    0.000 fused_moe.py:1652(fused_experts_impl)
+   771680    0.071    0.000    0.071    0.000 execution_trace.py:144(active)
+     2352    0.065    0.000    0.168    0.000 transfer_lifecycle.py:264(acquire_group)
+    25979    0.065    0.000    0.546    0.000 cuda_transfer.py:97(_check)
+    34253    0.065    0.000    0.115    0.000 streams.py:37(__new__)
+    92071    0.063    0.000    0.063    0.000 module.py:1954(__getattr__)
+     2352    0.063    0.000    0.063    0.000 {built-in method torch._ops._moe_C.topk_softmax}
+    53694    0.058    0.000    0.058    0.000 {built-in method __new__ of type object at 0xa97760}
+     2352    0.056    0.000    0.960    0.000 {built-in method torch._ops.vllm.fused_experts}
+    51204    0.054    0.000    0.079    0.000 cache.py:149(touch)
+     2352    0.053    0.000    8.348    0.004 cpu_backed.py:117(apply)
+    42527    0.052    0.000    0.231    0.000 _utils.py:869(_get_device_index)
+335578/335479    0.052    0.000    0.053    0.000 {built-in method builtins.getattr}
+   288768    0.052    0.000    0.052    0.000 scheduler.py:141(<lambda>)
+     5298    0.052    0.000    0.080    0.000 transfer_lifecycle.py:179(reserve_ordered)
+     2450    0.051    0.000    0.286    0.000 flash_attn.py:1177(forward)
+32487/343    0.050    0.000   10.568    0.031 module.py:1774(_wrapped_call_impl)
+
+

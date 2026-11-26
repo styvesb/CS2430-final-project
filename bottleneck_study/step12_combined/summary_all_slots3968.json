@@ -1,0 +1,26 @@
+{
+ "all_slots3968|demand|24|cold": {
+  "n": 10,
+  "latency_ms": 4235.3639844,
+  "ttft_ms": 2255.3800195,
+  "ms_per_token": 86.08617299130435,
+  "loads": 3770.3,
+  "mandatory": 3770.3,
+  "speculative": 0,
+  "unused": 0,
+  "vs_demand": "",
+  "vs_ref": "1.117 [1.018,1.228] 0/10"
+ },
+ "all_slots3968|demand|96|cold": {
+  "n": 10,
+  "latency_ms": 7559.2865378,
+  "ttft_ms": 2241.863919,
+  "ms_per_token": 55.97285076421053,
+  "loads": 4519.3,
+  "mandatory": 4519.3,
+  "speculative": 0,
+  "unused": 0,
+  "vs_demand": "",
+  "vs_ref": "1.005 [0.816,1.301] 7/10"
+ }
+}

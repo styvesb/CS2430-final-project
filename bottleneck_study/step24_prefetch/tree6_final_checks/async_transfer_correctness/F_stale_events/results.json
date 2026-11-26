@@ -1,0 +1,34 @@
+{
+  "case": "F_stale_events",
+  "torch": "2.13.0+cu130",
+  "gpu": "NVIDIA L40S",
+  "errors": [],
+  "passed": true,
+  "result": {
+    "passed": true,
+    "old_event_does_not_mutate_successor": true,
+    "exact_equal": true,
+    "diagnostics": {
+      "counts": {
+        "reserved": 2,
+        "submitted": 2,
+        "completed": 2,
+        "evicted": 1,
+        "ordered_replacements": 1,
+        "dependency_acquisitions": 1,
+        "acquired": 1,
+        "readers_completed": 1
+      },
+      "pending": 0,
+      "unsubmitted": 0,
+      "occupied": 1,
+      "readers": 0,
+      "states": [
+        "READY"
+      ],
+      "closed": false,
+      "retained_predecessors": 0,
+      "metadata_records": 1
+    }
+  }
+}

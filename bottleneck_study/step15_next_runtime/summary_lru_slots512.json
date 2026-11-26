@@ -1,0 +1,50 @@
+{
+ "lru_slots512|demand|24|cold": {
+  "n": 10,
+  "latency_ms": 10113.5063527,
+  "ttft_ms": 2229.6549962999998,
+  "ms_per_token": 342.7760569304348,
+  "loads": 13588.8,
+  "mandatory": 13588.8,
+  "speculative": 0,
+  "unused": 0,
+  "vs_demand": "",
+  "vs_ref": "1.299 [1.228,1.355] 0/10"
+ },
+ "lru_slots512|oracle|24|cold": {
+  "n": 10,
+  "latency_ms": 8469.1563626,
+  "ttft_ms": 2229.7319112,
+  "ms_per_token": 271.2792393565217,
+  "loads": 11620.6,
+  "mandatory": 8865.6,
+  "speculative": 2755,
+  "unused": 0,
+  "vs_demand": "0.838 [0.815,0.867] 10/10",
+  "vs_ref": "1.111 [1.080,1.148] 0/10"
+ },
+ "lru_slots512|demand|96|cold": {
+  "n": 10,
+  "latency_ms": 33333.4231352,
+  "ttft_ms": 2229.4706211,
+  "ms_per_token": 327.41000421999996,
+  "loads": 44610.2,
+  "mandatory": 44610.2,
+  "speculative": 0,
+  "unused": 0,
+  "vs_demand": "",
+  "vs_ref": "1.434 [1.358,1.490] 0/10"
+ },
+ "lru_slots512|oracle|96|cold": {
+  "n": 10,
+  "latency_ms": 26264.0706264,
+  "ttft_ms": 2229.8623443,
+  "ms_per_token": 252.99164492526316,
+  "loads": 36093.1,
+  "mandatory": 24719,
+  "speculative": 11374.1,
+  "unused": 0,
+  "vs_demand": "0.791 [0.740,0.831] 10/10",
+  "vs_ref": "1.164 [1.133,1.205] 0/10"
+ }
+}

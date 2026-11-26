@@ -1,0 +1,86 @@
+{
+ "fast_slots2976|demand|96|cold": {
+  "n": 10,
+  "latency_ms": 7546.2192228,
+  "ttft_ms": 2236.7586275999997,
+  "ms_per_token": 55.88903948526316,
+  "loads": 6353.2,
+  "mandatory": 6353.2,
+  "speculative": 0,
+  "unused": 0,
+  "vs_demand": "",
+  "vs_ref": ""
+ },
+ "fast_slots2976|new_mlp|96|cold": {
+  "n": 10,
+  "latency_ms": 7715.0679495,
+  "ttft_ms": 2236.6567691,
+  "ms_per_token": 57.66746276210526,
+  "loads": 6781.1,
+  "mandatory": 5841.1,
+  "speculative": 940,
+  "unused": 412.3,
+  "vs_demand": "1.022 [1.008,1.035] 0/10",
+  "vs_ref": ""
+ },
+ "fast_slots2976|new_mlp:16:0|96|cold": {
+  "n": 10,
+  "latency_ms": 7872.6408857999995,
+  "ttft_ms": 2236.7449694,
+  "ms_per_token": 59.32519868736842,
+  "loads": 7286.4,
+  "mandatory": 5543.5,
+  "speculative": 1742.9,
+  "unused": 902.4,
+  "vs_demand": "1.043 [1.029,1.061] 0/10",
+  "vs_ref": ""
+ },
+ "fast_slots2976|new_mlp:24:-0.85|96|cold": {
+  "n": 10,
+  "latency_ms": 8494.0141866,
+  "ttft_ms": 2236.8138547,
+  "ms_per_token": 65.86524310210527,
+  "loads": 8896.3,
+  "mandatory": 5150.2,
+  "speculative": 3746.1,
+  "unused": 2477.8,
+  "vs_demand": "1.125 [1.068,1.180] 0/10",
+  "vs_ref": ""
+ },
+ "fast_slots2976|new_mlp:32:-1.73|96|cold": {
+  "n": 10,
+  "latency_ms": 10198.1730315,
+  "ttft_ms": 2236.7662471,
+  "ms_per_token": 83.80425723368421,
+  "loads": 12299,
+  "mandatory": 4715,
+  "speculative": 7584,
+  "unused": 5780.6,
+  "vs_demand": "1.349 [1.167,1.524] 0/10",
+  "vs_ref": ""
+ },
+ "fast_slots2976|oracle|96|cold": {
+  "n": 10,
+  "latency_ms": 7620.3140686,
+  "ttft_ms": 2236.7616027999998,
+  "ms_per_token": 56.66895420736842,
+  "loads": 6361.9,
+  "mandatory": 5376.1,
+  "speculative": 985.8,
+  "unused": 0,
+  "vs_demand": "1.010 [0.985,1.024] 3/10",
+  "vs_ref": ""
+ },
+ "fast_slots2976|oraclex|96|cold": {
+  "n": 10,
+  "latency_ms": 7418.0346795000005,
+  "ttft_ms": 2236.7674238,
+  "ms_per_token": 54.53963676736842,
+  "loads": 6331.4,
+  "mandatory": 3248.2,
+  "speculative": 3083.2,
+  "unused": 0,
+  "vs_demand": "0.984 [0.942,1.014] 6/10",
+  "vs_ref": ""
+ }
+}

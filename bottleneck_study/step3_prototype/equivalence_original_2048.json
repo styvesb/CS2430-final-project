@@ -1,0 +1,32 @@
+{
+  "residency": "/home/ubuntu/cs2430-project/residency/__init__.py",
+  "mode": "fixed:40",
+  "rows": [
+    {
+      "slots": 2048,
+      "passes": 40,
+      "host_ms_per_pass": 1225.343722558725,
+      "loads_per_pass": 101.55882352941177,
+      "uses_per_pass": 762.6176470588235,
+      "host_us_per_use": 1606.7602517257376,
+      "total_loads": 5469,
+      "total_evictions": 3421,
+      "fingerprint": "d745b2af070becf4",
+      "acquire_s": 36.717590444,
+      "admit_s": 3.660070508,
+      "victim_s": 1.509188954,
+      "release_s": 6.148835825,
+      "total_s": 48.44241642399356,
+      "lifecycle_counts": {
+        "reserved": 5469,
+        "submitted": 5469,
+        "completed": 5469,
+        "ready_hits": 31048,
+        "acquired": 31048,
+        "readers_completed": 31048,
+        "evicted": 3421,
+        "ordered_replacements": 3421
+      }
+    }
+  ]
+}

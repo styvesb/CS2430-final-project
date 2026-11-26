@@ -1,0 +1,207 @@
+{
+  "config": {
+    "protocol": "bottleneck-capacity-v1",
+    "prompt_source": {
+      "file": "prompts/workload_v2.jsonl",
+      "sha256": "0cbf9ddf1fc58ea3dcb3de70aa7138d97fb5b65087ec86167fb4be897820bf2c",
+      "split": "test",
+      "max_chars": 900,
+      "pool": 71,
+      "ids": [
+        "alpaca_000270",
+        "alpaca_020454",
+        "alpaca_030316",
+        "alpaca_046519",
+        "arc_000414",
+        "arc_001068",
+        "custom_multi_italian_05",
+        "custom_related_sorting_02",
+        "gsm8k_000933",
+        "gsm8k_004173",
+        "gsm8k_006025",
+        "mbpp_000069"
+      ]
+    },
+    "group_fastpath": true,
+    "async_remap": true,
+    "eviction_rule": "enu_next",
+    "eviction_decay": 0.9,
+    "warm_sequence": false,
+    "page_slots": 0,
+    "pages": 1,
+    "slots": 768,
+    "cache_bytes": 7247757312,
+    "modes": [
+      "demand",
+      "new_mlp:16:0.85:1",
+      "new_mlp:16:0.85:1::200",
+      "dual:16:0.85:1::200"
+    ],
+    "token_lengths": [
+      96
+    ],
+    "repeats": [
+      1
+    ],
+    "prompt_counts": [
+      12
+    ],
+    "cache_state": "cold before each request",
+    "gamma": 2,
+    "relaxed_speculation_check": false,
+    "linklog_prompts": 0,
+    "plan_fast": true,
+    "lookahead": null,
+    "seed": 2430,
+    "threads": 4,
+    "gpu_memory_utilization": 0.5,
+    "residency_file": "/home/ubuntu/cs2430-bottleneck6/residency/__init__.py",
+    "source_root": "/home/ubuntu/cs2430-bottleneck6",
+    "source_head": "600cea3c8d3c277ffcf010a18406b0fe00a2de5a",
+    "source_diff_sha256": "3a4571e622a1d03d870988ef20e8a12c7010dd979e59e3e5574827e395e365db",
+    "source_diff_stat": " residency/cache.py              |  85 ++++++++++-\n residency/cuda_transfer.py      |  60 +++++++-\n residency/execution.py          |  29 +++-\n residency/load_tracking.py      |   9 +-\n residency/scheduler.py          | 309 ++++++++++++++++++++++++++++++++++++++--\n residency/transfer_lifecycle.py | 112 +++++++++++++--\n residency/vllm_storage.py       |  23 +++\n 7 files changed, 590 insertions(+), 37 deletions(-)\n",
+    "script_sha256": "f4058d6f3b0bffb3bc7692a87e3e1df3827e0f5ea1c9ab10c1097dbe5320fc39",
+    "artifacts": {
+      "new_mlp": {
+        "path": "/home/ubuntu/cs2430-bottleneck6/experiments/vpr_prediction_scaling_20261106_v2/1463/mlp_best.npz",
+        "sha256": "c4cb9d4de943e0bd442161db398bfbcbcd7ee6e2b1417ba39faed8a260e35a25"
+      },
+      "next_ridge": {
+        "path": "/home/ubuntu/cs2430-project/experiments/bottleneck_20261123T011513Z/step14_next_pass/next_pass_head.npz",
+        "sha256": "8c86e28fb2ea3d24c1f16cd175116f328822416c5c9f4cb2a4042c9af0414a27"
+      }
+    },
+    "midterm_reference_prompts": 10,
+    "argv": [
+      "/home/ubuntu/cs2430-project/experiments/bottleneck_20261123T011513Z/step24_prefetch/capacity_experiment.py",
+      "--out",
+      "/home/ubuntu/cs2430-project/experiments/bottleneck_20261123T011513Z/step24_prefetch/gate_heldout_slots768",
+      "--prompt-file",
+      "prompts/workload_v2.jsonl",
+      "--prompt-split",
+      "test",
+      "--slots",
+      "768",
+      "--eviction-rule",
+      "enu_next",
+      "--group-fastpath",
+      "--async-remap",
+      "--plan-fast",
+      "--tokens",
+      "96",
+      "--repeats",
+      "1",
+      "--prompts",
+      "12",
+      "--modes",
+      "demand,new_mlp:16:0.85:1,new_mlp:16:0.85:1::200,dual:16:0.85:1::200"
+    ]
+  },
+  "startup_seconds": 172.5267715099908,
+  "summary": {
+    "demand@96": {
+      "n": 12,
+      "median_latency_ms": 18296.276024,
+      "mean_latency_ms": 17696.916124916665,
+      "mean_ttft_ms": 2063.8512514999998,
+      "mean_ms_per_token_after_first": 164.55855458859648,
+      "mean_loads": 22283.25,
+      "mean_hits": 20572.916666666668,
+      "mean_misses": 22283.25,
+      "mean_speculative_loads": 0,
+      "mean_h2d_GB": 210.29113036799998,
+      "prompt_medians": {
+        "alpaca_000270": 7136.598429,
+        "alpaca_020454": 17081.157789,
+        "alpaca_030316": 17382.952561,
+        "alpaca_046519": 19123.435875,
+        "arc_000414": 19190.112836,
+        "arc_001068": 18638.610061,
+        "custom_multi_italian_05": 20913.332579,
+        "custom_related_sorting_02": 17953.941987,
+        "gsm8k_000933": 19123.507389,
+        "gsm8k_004173": 17314.881775,
+        "gsm8k_006025": 22811.63858,
+        "mbpp_000069": 15692.823638
+      }
+    },
+    "new_mlp:16:0.85:1@96": {
+      "n": 12,
+      "median_latency_ms": 17035.1816745,
+      "mean_latency_ms": 16596.71814791667,
+      "mean_ttft_ms": 2063.52499325,
+      "mean_ms_per_token_after_first": 152.9809546368421,
+      "mean_loads": 22533.833333333332,
+      "mean_hits": 22562.5,
+      "mean_misses": 20293.666666666668,
+      "mean_speculative_loads": 2240.1666666666665,
+      "mean_h2d_GB": 212.65593139199999,
+      "prompt_medians": {
+        "alpaca_000270": 7331.86053,
+        "alpaca_020454": 15824.00367,
+        "alpaca_030316": 16128.740077,
+        "alpaca_046519": 17779.730215,
+        "arc_000414": 17859.049015,
+        "arc_001068": 17372.810507,
+        "custom_multi_italian_05": 19988.660214,
+        "custom_related_sorting_02": 16697.552842,
+        "gsm8k_000933": 17924.782324,
+        "gsm8k_004173": 16134.571148,
+        "gsm8k_006025": 21296.498528,
+        "mbpp_000069": 14822.358705
+      }
+    },
+    "new_mlp:16:0.85:1::200@96": {
+      "n": 12,
+      "median_latency_ms": 17030.0775525,
+      "mean_latency_ms": 16586.120016166667,
+      "mean_ttft_ms": 2063.36273875,
+      "mean_ms_per_token_after_first": 152.8711042,
+      "mean_loads": 22457.583333333332,
+      "mean_hits": 22538.166666666668,
+      "mean_misses": 20318,
+      "mean_speculative_loads": 2139.5833333333335,
+      "mean_h2d_GB": 211.936346112,
+      "prompt_medians": {
+        "alpaca_000270": 7149.175867,
+        "alpaca_020454": 15833.54379,
+        "alpaca_030316": 16185.607289,
+        "alpaca_046519": 17781.062772,
+        "arc_000414": 17852.871569,
+        "arc_001068": 17367.789265,
+        "custom_multi_italian_05": 19990.110769,
+        "custom_related_sorting_02": 16692.36584,
+        "gsm8k_000933": 17926.971666,
+        "gsm8k_004173": 16139.597151,
+        "gsm8k_006025": 21293.259777,
+        "mbpp_000069": 14821.084439
+      }
+    },
+    "dual:16:0.85:1::200@96": {
+      "n": 12,
+      "median_latency_ms": 16288.389131,
+      "mean_latency_ms": 15869.787442583334,
+      "mean_ttft_ms": 2063.4343859166665,
+      "mean_ms_per_token_after_first": 145.33000450701755,
+      "mean_loads": 20945.833333333332,
+      "mean_hits": 23938.75,
+      "mean_misses": 18917.416666666668,
+      "mean_speculative_loads": 2028.4166666666667,
+      "mean_h2d_GB": 197.6696832,
+      "prompt_medians": {
+        "alpaca_000270": 7420.779587,
+        "alpaca_020454": 15259.257703,
+        "alpaca_030316": 15637.816702,
+        "alpaca_046519": 16628.943382,
+        "arc_000414": 16759.383492,
+        "arc_001068": 16406.662708,
+        "custom_multi_italian_05": 19881.911495,
+        "custom_related_sorting_02": 16170.115554,
+        "gsm8k_000933": 16769.887511,
+        "gsm8k_004173": 14899.190017,
+        "gsm8k_006025": 20445.4955,
+        "mbpp_000069": 14158.00566
+      }
+    }
+  }
+}

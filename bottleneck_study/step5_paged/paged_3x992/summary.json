@@ -1,0 +1,187 @@
+{
+  "config": {
+    "protocol": "bottleneck-capacity-v1",
+    "page_slots": 992,
+    "pages": 3,
+    "slots": 2976,
+    "cache_bytes": 28085059584,
+    "modes": [
+      "demand",
+      "new_mlp",
+      "oracle"
+    ],
+    "token_lengths": [
+      24,
+      96
+    ],
+    "repeats": [
+      2,
+      1
+    ],
+    "prompt_counts": [
+      10,
+      5
+    ],
+    "cache_state": "cold before each request",
+    "gamma": 2,
+    "seed": 2430,
+    "threads": 4,
+    "gpu_memory_utilization": 0.9,
+    "residency_file": "/home/ubuntu/cs2430-bottleneck/residency/__init__.py",
+    "source_root": "/home/ubuntu/cs2430-bottleneck",
+    "source_head": "600cea3c8d3c277ffcf010a18406b0fe00a2de5a",
+    "source_diff_sha256": "bf105452e50e6248c9d01bc827387aff82912fda773b3ccba406bc79a544b726",
+    "source_diff_stat": " residency/cache.py              | 56 ++++++++++++++++++++++++++++++---\n residency/cuda_transfer.py      |  8 +++--\n residency/execution.py          | 18 ++++++++---\n residency/load_tracking.py      |  9 ++++--\n residency/scheduler.py          | 32 ++++++++++++++++---\n residency/transfer_lifecycle.py | 69 +++++++++++++++++++++++++++++++++--------\n 6 files changed, 161 insertions(+), 31 deletions(-)\n",
+    "script_sha256": "519318a0f0cf6eec4641710307578921c3272c6376a0445d35ce6e22f302df5d",
+    "artifacts": {
+      "new_mlp": {
+        "path": "/home/ubuntu/cs2430-bottleneck/experiments/vpr_prediction_scaling_20261106_v2/1463/mlp_best.npz",
+        "sha256": "c4cb9d4de943e0bd442161db398bfbcbcd7ee6e2b1417ba39faed8a260e35a25"
+      }
+    },
+    "midterm_reference_prompts": 10,
+    "argv": [
+      "/home/ubuntu/cs2430-project/experiments/bottleneck_20261123T011513Z/step5_paged/capacity_experiment.py",
+      "--out",
+      "/home/ubuntu/cs2430-project/experiments/bottleneck_20261123T011513Z/step5_paged/paged_3x992",
+      "--slots",
+      "2976",
+      "--page-slots",
+      "992",
+      "--gpu-memory-utilization",
+      "0.9"
+    ]
+  },
+  "startup_seconds": 173.14924137100024,
+  "summary": {
+    "demand@24": {
+      "n": 20,
+      "median_latency_ms": 4433.451854999999,
+      "mean_latency_ms": 4390.7970556,
+      "mean_ttft_ms": 2283.30780975,
+      "mean_ms_per_token_after_first": 91.62988540217391,
+      "mean_loads": 4396.4,
+      "mean_hits": 9192.4,
+      "mean_misses": 4396.4,
+      "mean_speculative_loads": 0,
+      "mean_h2d_GB": 41.4896357376,
+      "prompt_medians": {
+        "system_20261106_00": 4460.983598,
+        "system_20261106_01": 4220.6433125,
+        "system_20261106_02": 3353.1331775,
+        "system_20261106_03": 3867.4222255000004,
+        "system_20261106_04": 4234.2696365,
+        "system_20261106_05": 4619.4247915,
+        "system_20261106_06": 4952.452729,
+        "system_20261106_07": 4975.351392,
+        "system_20261106_08": 4817.843623000001,
+        "system_20261106_09": 4406.4460705
+      }
+    },
+    "new_mlp@24": {
+      "n": 20,
+      "median_latency_ms": 4459.8840615,
+      "mean_latency_ms": 4435.41303865,
+      "mean_ttft_ms": 2283.4245927,
+      "mean_ms_per_token_after_first": 93.56461955434783,
+      "mean_loads": 4460.5,
+      "mean_hits": 9422.2,
+      "mean_misses": 4166.6,
+      "mean_speculative_loads": 293.9,
+      "mean_h2d_GB": 42.094559232,
+      "prompt_medians": {
+        "system_20261106_00": 4501.9582965,
+        "system_20261106_01": 4250.335664,
+        "system_20261106_02": 3437.8794615,
+        "system_20261106_03": 3928.1540405,
+        "system_20261106_04": 4262.8625235,
+        "system_20261106_05": 4718.419143499999,
+        "system_20261106_06": 4950.496415,
+        "system_20261106_07": 5027.330352499999,
+        "system_20261106_08": 4870.6590545,
+        "system_20261106_09": 4406.035435
+      }
+    },
+    "oracle@24": {
+      "n": 20,
+      "median_latency_ms": 4391.041784,
+      "mean_latency_ms": 4379.96255675,
+      "mean_ttft_ms": 2283.6521510000002,
+      "mean_ms_per_token_after_first": 91.14380411521739,
+      "mean_loads": 4381,
+      "mean_hits": 9562.6,
+      "mean_misses": 4026.2,
+      "mean_speculative_loads": 354.8,
+      "mean_h2d_GB": 41.344303104,
+      "prompt_medians": {
+        "system_20261106_00": 4459.1889685,
+        "system_20261106_01": 4238.5583265000005,
+        "system_20261106_02": 3433.2323109999998,
+        "system_20261106_03": 3875.9485095,
+        "system_20261106_04": 4178.887726,
+        "system_20261106_05": 4602.789076,
+        "system_20261106_06": 4834.2477915,
+        "system_20261106_07": 5003.8892475,
+        "system_20261106_08": 4849.3557065,
+        "system_20261106_09": 4323.527904500001
+      }
+    },
+    "demand@96": {
+      "n": 5,
+      "median_latency_ms": 8720.148816,
+      "mean_latency_ms": 9316.5468528,
+      "mean_ttft_ms": 2175.9237618,
+      "mean_ms_per_token_after_first": 75.16443390526317,
+      "mean_loads": 6541.6,
+      "mean_hits": 37455.6,
+      "mean_misses": 6541.6,
+      "mean_speculative_loads": 0,
+      "mean_h2d_GB": 61.7342828544,
+      "prompt_medians": {
+        "system_20261106_00": 10011.983617,
+        "system_20261106_01": 8703.435171,
+        "system_20261106_02": 8720.148816,
+        "system_20261106_03": 8337.893216,
+        "system_20261106_04": 10809.273444
+      }
+    },
+    "new_mlp@96": {
+      "n": 5,
+      "median_latency_ms": 9102.019239,
+      "mean_latency_ms": 9615.8238074,
+      "mean_ttft_ms": 2176.4231568,
+      "mean_ms_per_token_after_first": 78.3094581536842,
+      "mean_loads": 6834.2,
+      "mean_hits": 38049,
+      "mean_misses": 5948.2,
+      "mean_speculative_loads": 886,
+      "mean_h2d_GB": 64.49560289280001,
+      "prompt_medians": {
+        "system_20261106_00": 10171.809833,
+        "system_20261106_01": 8871.360173,
+        "system_20261106_02": 9102.019239,
+        "system_20261106_03": 8677.779829,
+        "system_20261106_04": 11256.149963
+      }
+    },
+    "oracle@96": {
+      "n": 5,
+      "median_latency_ms": 9026.575706,
+      "mean_latency_ms": 9423.240231,
+      "mean_ttft_ms": 2176.7347360000003,
+      "mean_ms_per_token_after_first": 76.27898472421053,
+      "mean_loads": 6504.2,
+      "mean_hits": 38539.2,
+      "mean_misses": 5458,
+      "mean_speculative_loads": 1046.2,
+      "mean_h2d_GB": 61.3813321728,
+      "prompt_medians": {
+        "system_20261106_00": 9941.803299,
+        "system_20261106_01": 8785.945854,
+        "system_20261106_02": 9026.575706,
+        "system_20261106_03": 8558.832532,
+        "system_20261106_04": 10803.043764
+      }
+    }
+  }
+}

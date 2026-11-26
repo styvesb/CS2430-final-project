@@ -1,0 +1,229 @@
+{
+ "requests": 75,
+ "rows": [
+  {
+   "slots": 768,
+   "prior": "flat",
+   "weight": 2.0,
+   "warm": false,
+   "loads_per_pass": 390.4481419855796,
+   "seconds": 191.2
+  },
+  {
+   "slots": 768,
+   "prior": "global",
+   "weight": 2.0,
+   "warm": false,
+   "loads_per_pass": 389.81715659086706,
+   "seconds": 335.8
+  },
+  {
+   "slots": 768,
+   "prior": "global",
+   "weight": 8.0,
+   "warm": false,
+   "loads_per_pass": 393.85579589572933,
+   "seconds": 237.5
+  },
+  {
+   "slots": 768,
+   "prior": "global",
+   "weight": 32.0,
+   "warm": false,
+   "loads_per_pass": 437.54113514512846,
+   "seconds": 327.8
+  },
+  {
+   "slots": 768,
+   "prior": "flat",
+   "weight": 2.0,
+   "warm": true,
+   "loads_per_pass": 396.1821039009059,
+   "seconds": 304.1
+  },
+  {
+   "slots": 768,
+   "prior": "global",
+   "weight": 8.0,
+   "warm": true,
+   "loads_per_pass": 398.18524681087075,
+   "seconds": 334.0
+  },
+  {
+   "slots": 768,
+   "prior": "global",
+   "weight": 32.0,
+   "warm": true,
+   "loads_per_pass": 438.05601774819746,
+   "seconds": 243.1
+  },
+  {
+   "slots": 992,
+   "prior": "flat",
+   "weight": 2.0,
+   "warm": false,
+   "loads_per_pass": 319.95581438343504,
+   "seconds": 201.7
+  },
+  {
+   "slots": 992,
+   "prior": "global",
+   "weight": 2.0,
+   "warm": false,
+   "loads_per_pass": 318.8077278609725,
+   "seconds": 195.1
+  },
+  {
+   "slots": 992,
+   "prior": "global",
+   "weight": 8.0,
+   "warm": false,
+   "loads_per_pass": 321.7426511369939,
+   "seconds": 186.3
+  },
+  {
+   "slots": 992,
+   "prior": "global",
+   "weight": 32.0,
+   "warm": false,
+   "loads_per_pass": 362.9173599556295,
+   "seconds": 183.4
+  },
+  {
+   "slots": 992,
+   "prior": "flat",
+   "weight": 2.0,
+   "warm": true,
+   "loads_per_pass": 324.58716953226104,
+   "seconds": 188.1
+  },
+  {
+   "slots": 992,
+   "prior": "global",
+   "weight": 8.0,
+   "warm": true,
+   "loads_per_pass": 325.40820854132005,
+   "seconds": 178.7
+  },
+  {
+   "slots": 992,
+   "prior": "global",
+   "weight": 32.0,
+   "warm": true,
+   "loads_per_pass": 365.0504714364947,
+   "seconds": 320.9
+  },
+  {
+   "slots": 1984,
+   "prior": "flat",
+   "weight": 2.0,
+   "warm": false,
+   "loads_per_pass": 128.09447217600297,
+   "seconds": 99.1
+  },
+  {
+   "slots": 1984,
+   "prior": "global",
+   "weight": 2.0,
+   "warm": false,
+   "loads_per_pass": 125.67276760953966,
+   "seconds": 68.9
+  },
+  {
+   "slots": 1984,
+   "prior": "global",
+   "weight": 8.0,
+   "warm": false,
+   "loads_per_pass": 128.12479201331115,
+   "seconds": 57.8
+  },
+  {
+   "slots": 1984,
+   "prior": "global",
+   "weight": 32.0,
+   "warm": false,
+   "loads_per_pass": 150.56683305601774,
+   "seconds": 67.8
+  },
+  {
+   "slots": 1984,
+   "prior": "flat",
+   "weight": 2.0,
+   "warm": true,
+   "loads_per_pass": 120.0229247550379,
+   "seconds": 61.3
+  },
+  {
+   "slots": 1984,
+   "prior": "global",
+   "weight": 8.0,
+   "warm": true,
+   "loads_per_pass": 120.15548160473286,
+   "seconds": 68.9
+  },
+  {
+   "slots": 1984,
+   "prior": "global",
+   "weight": 32.0,
+   "warm": true,
+   "loads_per_pass": 158.27694583102237,
+   "seconds": 94.5
+  },
+  {
+   "slots": 2976,
+   "prior": "flat",
+   "weight": 2.0,
+   "warm": false,
+   "loads_per_pass": 65.05028655943798,
+   "seconds": 17.5
+  },
+  {
+   "slots": 2976,
+   "prior": "global",
+   "weight": 2.0,
+   "warm": false,
+   "loads_per_pass": 64.44832686263635,
+   "seconds": 14.8
+  },
+  {
+   "slots": 2976,
+   "prior": "global",
+   "weight": 8.0,
+   "warm": false,
+   "loads_per_pass": 65.37289702347938,
+   "seconds": 15.2
+  },
+  {
+   "slots": 2976,
+   "prior": "global",
+   "weight": 32.0,
+   "warm": false,
+   "loads_per_pass": 69.59419486041782,
+   "seconds": 20.1
+  },
+  {
+   "slots": 2976,
+   "prior": "flat",
+   "weight": 2.0,
+   "warm": true,
+   "loads_per_pass": 40.740062858199295,
+   "seconds": 26.9
+  },
+  {
+   "slots": 2976,
+   "prior": "global",
+   "weight": 8.0,
+   "warm": true,
+   "loads_per_pass": 43.97097430208911,
+   "seconds": 36.4
+  },
+  {
+   "slots": 2976,
+   "prior": "global",
+   "weight": 32.0,
+   "warm": true,
+   "loads_per_pass": 65.38177112220373,
+   "seconds": 32.6
+  }
+ ]
+}

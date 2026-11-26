@@ -1,0 +1,63 @@
+{
+  "protocol": "bottleneck-capacity-v1",
+  "group_fastpath": true,
+  "async_remap": true,
+  "eviction_rule": "enu",
+  "eviction_decay": 0.9,
+  "warm_sequence": false,
+  "page_slots": 992,
+  "pages": 4,
+  "slots": 3968,
+  "cache_bytes": 37446746112,
+  "modes": [
+    "demand"
+  ],
+  "token_lengths": [
+    24,
+    96
+  ],
+  "repeats": [
+    1,
+    1
+  ],
+  "prompt_counts": [
+    10,
+    10
+  ],
+  "cache_state": "cold before each request",
+  "gamma": 2,
+  "seed": 2430,
+  "threads": 4,
+  "gpu_memory_utilization": 0.92,
+  "residency_file": "/home/ubuntu/cs2430-bottleneck3/residency/__init__.py",
+  "source_root": "/home/ubuntu/cs2430-bottleneck3",
+  "source_head": "600cea3c8d3c277ffcf010a18406b0fe00a2de5a",
+  "source_diff_sha256": "a48f30bdec09ce01dfe5fdc4c5a5f0f3713f855a2704d87b046468aebe979e1d",
+  "source_diff_stat": " residency/cache.py              |  85 ++++++++++++++++++++++++++++--\n residency/cuda_transfer.py      |  50 ++++++++++++++++--\n residency/execution.py          |  29 +++++++++--\n residency/load_tracking.py      |   9 +++-\n residency/scheduler.py          | 107 ++++++++++++++++++++++++++++++++++++--\n residency/transfer_lifecycle.py | 112 +++++++++++++++++++++++++++++++++++-----\n 6 files changed, 359 insertions(+), 33 deletions(-)\n",
+  "script_sha256": "7ee46d97868972345a87359cb72337a43c4fe9ed323ea8faeb003b5cd4ad5414",
+  "artifacts": {},
+  "midterm_reference_prompts": 10,
+  "argv": [
+    "/home/ubuntu/cs2430-project/experiments/bottleneck_20261123T011513Z/step12_combined/capacity_experiment.py",
+    "--out",
+    "/home/ubuntu/cs2430-project/experiments/bottleneck_20261123T011513Z/step12_combined/all_slots3968",
+    "--slots",
+    "3968",
+    "--page-slots",
+    "992",
+    "--gpu-memory-utilization",
+    "0.92",
+    "--eviction-rule",
+    "enu",
+    "--group-fastpath",
+    "--async-remap",
+    "--modes",
+    "demand",
+    "--tokens",
+    "24,96",
+    "--repeats",
+    "1,1",
+    "--prompts",
+    "10,10"
+  ]
+}

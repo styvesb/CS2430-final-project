@@ -1,0 +1,120 @@
+{
+  "config": {
+    "protocol": "bottleneck-capacity-v1",
+    "group_fastpath": true,
+    "async_remap": true,
+    "eviction_rule": "enu",
+    "eviction_decay": 0.9,
+    "warm_sequence": true,
+    "page_slots": 992,
+    "pages": 3,
+    "slots": 2976,
+    "cache_bytes": 28085059584,
+    "modes": [
+      "demand",
+      "new_mlp"
+    ],
+    "token_lengths": [
+      96
+    ],
+    "repeats": [
+      2
+    ],
+    "prompt_counts": [
+      10
+    ],
+    "cache_state": "cold before each request",
+    "gamma": 2,
+    "seed": 2430,
+    "threads": 4,
+    "gpu_memory_utilization": 0.9,
+    "residency_file": "/home/ubuntu/cs2430-bottleneck3/residency/__init__.py",
+    "source_root": "/home/ubuntu/cs2430-bottleneck3",
+    "source_head": "600cea3c8d3c277ffcf010a18406b0fe00a2de5a",
+    "source_diff_sha256": "a48f30bdec09ce01dfe5fdc4c5a5f0f3713f855a2704d87b046468aebe979e1d",
+    "source_diff_stat": " residency/cache.py              |  85 ++++++++++++++++++++++++++++--\n residency/cuda_transfer.py      |  50 ++++++++++++++++--\n residency/execution.py          |  29 +++++++++--\n residency/load_tracking.py      |   9 +++-\n residency/scheduler.py          | 107 ++++++++++++++++++++++++++++++++++++--\n residency/transfer_lifecycle.py | 112 +++++++++++++++++++++++++++++++++++-----\n 6 files changed, 359 insertions(+), 33 deletions(-)\n",
+    "script_sha256": "7ee46d97868972345a87359cb72337a43c4fe9ed323ea8faeb003b5cd4ad5414",
+    "artifacts": {
+      "new_mlp": {
+        "path": "/home/ubuntu/cs2430-bottleneck3/experiments/vpr_prediction_scaling_20261106_v2/1463/mlp_best.npz",
+        "sha256": "c4cb9d4de943e0bd442161db398bfbcbcd7ee6e2b1417ba39faed8a260e35a25"
+      }
+    },
+    "midterm_reference_prompts": 10,
+    "argv": [
+      "/home/ubuntu/cs2430-project/experiments/bottleneck_20261123T011513Z/step12_combined/capacity_experiment.py",
+      "--out",
+      "/home/ubuntu/cs2430-project/experiments/bottleneck_20261123T011513Z/step12_combined/allwarm_slots2976",
+      "--slots",
+      "2976",
+      "--page-slots",
+      "992",
+      "--gpu-memory-utilization",
+      "0.9",
+      "--eviction-rule",
+      "enu",
+      "--group-fastpath",
+      "--async-remap",
+      "--warm",
+      "--modes",
+      "demand,new_mlp",
+      "--tokens",
+      "96",
+      "--repeats",
+      "2",
+      "--prompts",
+      "10"
+    ]
+  },
+  "startup_seconds": 172.76101218900294,
+  "summary": {
+    "demand@96": {
+      "n": 20,
+      "median_latency_ms": 6206.4334475,
+      "mean_latency_ms": 6397.54468705,
+      "mean_ttft_ms": 1134.05517185,
+      "mean_ms_per_token_after_first": 55.40513337473684,
+      "mean_loads": 4792.7,
+      "mean_hits": 39817.5,
+      "mean_misses": 4792.7,
+      "mean_speculative_loads": 0,
+      "mean_h2d_GB": 45.2295917568,
+      "prompt_medians": {
+        "system_20261106_00": 7390.9028419999995,
+        "system_20261106_01": 6555.8423955,
+        "system_20261106_02": 6512.8425935,
+        "system_20261106_03": 5269.862663,
+        "system_20261106_04": 7093.342065999999,
+        "system_20261106_05": 5483.2686835,
+        "system_20261106_06": 6130.0314395000005,
+        "system_20261106_07": 5772.225280500001,
+        "system_20261106_08": 6153.66344,
+        "system_20261106_09": 7613.465467
+      }
+    },
+    "new_mlp@96": {
+      "n": 20,
+      "median_latency_ms": 6649.818799500001,
+      "mean_latency_ms": 6822.0546742,
+      "mean_ttft_ms": 1134.2320337,
+      "mean_ms_per_token_after_first": 59.8717943,
+      "mean_loads": 5224.2,
+      "mean_hits": 40300.35,
+      "mean_misses": 4309.85,
+      "mean_speculative_loads": 914.35,
+      "mean_h2d_GB": 49.3017366528,
+      "prompt_medians": {
+        "system_20261106_00": 7661.8287225,
+        "system_20261106_01": 6800.1682995,
+        "system_20261106_02": 6940.0958715,
+        "system_20261106_03": 5693.2575125,
+        "system_20261106_04": 7658.2448005,
+        "system_20261106_05": 5931.960236,
+        "system_20261106_06": 6422.5979385,
+        "system_20261106_07": 6203.0727019999995,
+        "system_20261106_08": 6649.818799500001,
+        "system_20261106_09": 8259.5018595
+      }
+    }
+  }
+}

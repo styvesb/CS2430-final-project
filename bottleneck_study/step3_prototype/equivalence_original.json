@@ -1,0 +1,110 @@
+{
+  "residency": "/home/ubuntu/cs2430-project/residency/__init__.py",
+  "mode": "fixed:40",
+  "rows": [
+    {
+      "slots": 8,
+      "passes": 40,
+      "host_ms_per_pass": 159.57357802926708,
+      "loads_per_pass": 795.4705882352941,
+      "uses_per_pass": 1148.0,
+      "host_us_per_use": 139.00137458995388,
+      "total_loads": 32393,
+      "total_evictions": 32385,
+      "fingerprint": "6b55370d0515428f",
+      "acquire_s": 1.053339565,
+      "admit_s": 4.255135733,
+      "victim_s": 0.157490503,
+      "release_s": 0.744983509,
+      "total_s": 6.467669808997016,
+      "lifecycle_counts": {
+        "reserved": 32393,
+        "submitted": 32393,
+        "completed": 32393,
+        "ready_hits": 45944,
+        "acquired": 45944,
+        "readers_completed": 45944,
+        "evicted": 32385,
+        "ordered_replacements": 32385
+      }
+    },
+    {
+      "slots": 64,
+      "passes": 40,
+      "host_ms_per_pass": 189.5916597059113,
+      "loads_per_pass": 762.6176470588235,
+      "uses_per_pass": 762.6176470588235,
+      "host_us_per_use": 248.6064418219362,
+      "total_loads": 31048,
+      "total_evictions": 30984,
+      "fingerprint": "f0bbda8405ae5734",
+      "acquire_s": 1.690382047,
+      "admit_s": 4.694574862,
+      "victim_s": 0.511261381,
+      "release_s": 0.613998399,
+      "total_s": 7.710053467002581,
+      "lifecycle_counts": {
+        "reserved": 31048,
+        "submitted": 31048,
+        "completed": 31048,
+        "ready_hits": 31048,
+        "acquired": 31048,
+        "readers_completed": 31048,
+        "evicted": 30984,
+        "ordered_replacements": 30984
+      }
+    },
+    {
+      "slots": 256,
+      "passes": 40,
+      "host_ms_per_pass": 367.2915792647687,
+      "loads_per_pass": 762.6176470588235,
+      "uses_per_pass": 762.6176470588235,
+      "host_us_per_use": 481.61956477311645,
+      "total_loads": 31048,
+      "total_evictions": 30792,
+      "fingerprint": "c235f38238424c10",
+      "acquire_s": 5.181256261,
+      "admit_s": 6.64668937,
+      "victim_s": 1.668687531,
+      "release_s": 1.162208151,
+      "total_s": 14.88924256300561,
+      "lifecycle_counts": {
+        "reserved": 31048,
+        "submitted": 31048,
+        "completed": 31048,
+        "ready_hits": 31048,
+        "acquired": 31048,
+        "readers_completed": 31048,
+        "evicted": 30792,
+        "ordered_replacements": 30792
+      }
+    },
+    {
+      "slots": 1024,
+      "passes": 40,
+      "host_ms_per_pass": 785.8481984999077,
+      "loads_per_pass": 328.8529411764706,
+      "uses_per_pass": 762.6176470588235,
+      "host_us_per_use": 1030.4615970148043,
+      "total_loads": 14122,
+      "total_evictions": 13098,
+      "fingerprint": "cfccaf5fa26c99b9",
+      "acquire_s": 19.083167223,
+      "admit_s": 6.286850675,
+      "victim_s": 2.806331308,
+      "release_s": 3.323332109,
+      "total_s": 31.79441302399755,
+      "lifecycle_counts": {
+        "reserved": 14122,
+        "submitted": 14122,
+        "completed": 14122,
+        "ready_hits": 31048,
+        "acquired": 31048,
+        "readers_completed": 31048,
+        "evicted": 13098,
+        "ordered_replacements": 13098
+      }
+    }
+  ]
+}

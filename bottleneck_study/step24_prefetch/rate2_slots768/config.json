@@ -1,0 +1,74 @@
+{
+  "protocol": "bottleneck-capacity-v1",
+  "prompt_source": null,
+  "group_fastpath": true,
+  "async_remap": true,
+  "eviction_rule": "enu",
+  "eviction_decay": 0.9,
+  "warm_sequence": false,
+  "page_slots": 0,
+  "pages": 1,
+  "slots": 768,
+  "cache_bytes": 7247757312,
+  "modes": [
+    "demand",
+    "oraclex",
+    "oraclex:32:0.5:1",
+    "oraclex:32:0.5:1:8",
+    "new_mlp:16:0.85:1",
+    "new_mlp:16:0.85:1:8",
+    "new_mlp:16:0:1:8",
+    "new_mlp:16:0.85:2:8"
+  ],
+  "token_lengths": [
+    96
+  ],
+  "repeats": [
+    1
+  ],
+  "prompt_counts": [
+    6
+  ],
+  "cache_state": "cold before each request",
+  "gamma": 2,
+  "relaxed_speculation_check": false,
+  "linklog_prompts": 0,
+  "plan_fast": true,
+  "lookahead": null,
+  "seed": 2430,
+  "threads": 4,
+  "gpu_memory_utilization": 0.5,
+  "residency_file": "/home/ubuntu/cs2430-bottleneck6/residency/__init__.py",
+  "source_root": "/home/ubuntu/cs2430-bottleneck6",
+  "source_head": "600cea3c8d3c277ffcf010a18406b0fe00a2de5a",
+  "source_diff_sha256": "8433f46f758d0eefc224b6a1228b263b12100fc33baa72163ee83b9fe5e042bb",
+  "source_diff_stat": " residency/cache.py              |  85 +++++++++++-\n residency/cuda_transfer.py      |  60 ++++++++-\n residency/execution.py          |  29 ++++-\n residency/load_tracking.py      |   9 +-\n residency/scheduler.py          | 282 ++++++++++++++++++++++++++++++++++++++--\n residency/transfer_lifecycle.py | 112 ++++++++++++++--\n residency/vllm_storage.py       |  23 ++++\n 7 files changed, 563 insertions(+), 37 deletions(-)\n",
+  "script_sha256": "c50681d1862483e168499b0b82ee025054c43244861c84e0e42fc1b9f6e98e17",
+  "artifacts": {
+    "new_mlp": {
+      "path": "/home/ubuntu/cs2430-bottleneck6/experiments/vpr_prediction_scaling_20261106_v2/1463/mlp_best.npz",
+      "sha256": "c4cb9d4de943e0bd442161db398bfbcbcd7ee6e2b1417ba39faed8a260e35a25"
+    }
+  },
+  "midterm_reference_prompts": 10,
+  "argv": [
+    "/home/ubuntu/cs2430-project/experiments/bottleneck_20261123T011513Z/step24_prefetch/capacity_experiment.py",
+    "--out",
+    "/home/ubuntu/cs2430-project/experiments/bottleneck_20261123T011513Z/step24_prefetch/rate2_slots768",
+    "--slots",
+    "768",
+    "--eviction-rule",
+    "enu",
+    "--group-fastpath",
+    "--async-remap",
+    "--plan-fast",
+    "--tokens",
+    "96",
+    "--repeats",
+    "1",
+    "--prompts",
+    "6",
+    "--modes",
+    "demand,oraclex,oraclex:32:0.5:1,oraclex:32:0.5:1:8,new_mlp:16:0.85:1,new_mlp:16:0.85:1:8,new_mlp:16:0:1:8,new_mlp:16:0.85:2:8"
+  ]
+}

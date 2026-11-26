@@ -1,0 +1,53 @@
+         38525316 function calls (37581330 primitive calls) in 36.154 seconds
+
+   Ordered by: internal time
+   List reduced from 1010 to 45 due to restriction <45>
+
+   ncalls  tottime  percall  cumtime  percall filename:lineno(function)
+     2396   10.522    0.004   10.522    0.004 {built-in method torch.tensor}
+2495515/1773577    1.819    0.000   13.292    0.000 cuda_transfer.py:91(_traced)
+  1866439    1.719    0.000    4.974    0.000 transfer_lifecycle.py:307(_poll_record)
+    90479    0.966    0.000    0.966    0.000 {method 'copy_' of 'torch._C.TensorBase' objects}
+   137654    0.913    0.000    6.062    0.000 transfer_lifecycle.py:286(poll)
+1954987/1909943    0.762    0.000   12.449    0.000 cuda_transfer.py:119(_cuda)
+  1168118    0.744    0.000    0.744    0.000 {function Event.query at 0x7eacd0360300}
+   361611    0.720    0.000    2.345    0.000 _utils.py:557(_get_device_index)
+    45044    0.600    0.000    5.419    0.000 cuda_transfer.py:171(enqueue)
+   316567    0.585    0.000    3.377    0.000 __init__.py:1235(current_stream)
+   271523    0.505    0.000    4.355    0.000 cuda_transfer.py:78(_check)
+    45044    0.478    0.000   12.833    0.000 cache.py:189(_admit_async)
+  1168118    0.438    0.000    1.182    0.000 streams.py:225(query)
+   316567    0.431    0.000    0.785    0.000 streams.py:37(__new__)
+    90088    0.426    0.000    0.426    0.000 cuda_transfer.py:177(<lambda>)
+   361611    0.409    0.000    1.407    0.000 _utils.py:869(_get_device_index)
+  1168118    0.408    0.000    2.946    0.000 cuda_transfer.py:41(query)
+    44980    0.401    0.000    0.623    0.000 transfer_lifecycle.py:179(reserve_ordered)
+   451105    0.386    0.000    0.386    0.000 {built-in method __new__ of type object at 0xa97760}
+  3361524    0.385    0.000    0.393    0.000 {built-in method builtins.isinstance}
+2705051/2704952    0.330    0.000    0.332    0.000 {built-in method builtins.getattr}
+  3486641    0.330    0.000    0.330    0.000 execution_trace.py:144(active)
+   147180    0.307    0.000    0.398    0.000 {built-in method builtins.sorted}
+     4753    0.302    0.000    5.413    0.001 scheduler.py:189(_advance)
+     7497    0.277    0.000    0.277    0.000 {built-in method torch._C._disabled_torch_function_impl}
+    44980    0.260    0.000    0.274    0.000 scheduler.py:121(_victim)
+    89051    0.246    0.000    0.246    0.000 {function Event.record at 0x7eacd03600f0}
+  1889589    0.226    0.000    0.226    0.000 {method 'items' of 'dict' objects}
+    45044    0.219    0.000    7.672    0.000 cuda_transfer.py:140(_load)
+   271523    0.208    0.000    0.208    0.000 {built-in method torch._C._cuda_isCurrentStreamCapturing}
+     2387    0.172    0.000   14.339    0.006 scheduler.py:239(ensure_experts)
+    26771    0.161    0.000    0.161    0.000 {built-in method torch.empty}
+    44980    0.160    0.000    0.235    0.000 transfer_lifecycle.py:272(evict)
+   400664    0.158    0.000    0.200    0.000 transfer_lifecycle.py:123(_slot)
+    44980    0.137    0.000    0.168    0.000 load_tracking.py:42(evict)
+   271523    0.132    0.000    2.759    0.000 cuda_transfer.py:85(<lambda>)
+   412268    0.120    0.000    0.313    0.000 __init__.py:501(_lazy_init)
+     2352    0.120    0.000   33.189    0.014 execution.py:7(execute_routed)
+   412268    0.118    0.000    0.193    0.000 __init__.py:452(is_initialized)
+    43909    0.117    0.000    2.133    0.000 transfer_lifecycle.py:242(acquire)
+    45044    0.101    0.000   12.987    0.000 scheduler.py:171(_admit)
+     2450    0.101    0.000    0.101    0.000 {built-in method torch._ops._vllm_fa2_C.varlen_fwd}
+    44980    0.098    0.000    0.386    0.000 scheduler.py:28(wrapped)
+     2693    0.096    0.000    0.096    0.000 {method 'cpu' of 'torch._C.TensorBase' objects}
+    43909    0.096    0.000    1.238    0.000 cuda_transfer.py:208(release)
+
+

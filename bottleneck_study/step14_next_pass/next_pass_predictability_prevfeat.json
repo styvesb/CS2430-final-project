@@ -1,0 +1,32 @@
+{
+ "ridge_alpha": 10000.0,
+ "recall@16 rate": 0.5121239647495099,
+ "recall@8 rate": 0.3148472485943273,
+ "recall@16 now": 0.5211645762096752,
+ "recall@8 now": 0.32509096233110457,
+ "recall@16 draft": 0.5944363517269147,
+ "recall@8 draft": 0.3669911701527287,
+ "recall@16 prev": 0.42182717958520366,
+ "recall@8 prev": 0.2231217645244875,
+ "recall@16 combined": 0.5972451852583728,
+ "recall@8 combined": 0.3684854188740886,
+ "logloss combined": 0.23273947940885695,
+ "logloss rate": 0.258559226312842,
+ "base rate": 0.12754835699248532,
+ "fraction of next-pass demand also used now": 0.518351675718841,
+ "P(used next | used now)": 0.5182179069365856,
+ "P(used next | not used now)": 0.07041739373138181,
+ "combiner_weights": [
+  -4.022196006086347,
+  8.53779251140289,
+  0.2161633174114706,
+  0.3389711508128149,
+  -0.1699071484796212
+ ],
+ "gamma": 0.9,
+ "pairs": {
+  "train": 101925,
+  "validation": 5334,
+  "test": 5300
+ }
+}

@@ -1,0 +1,249 @@
+  <section class="vp-sec" id="time">
+    <h2 class="vp-h2">@@H_TIME@@</h2>
+    <p class="vp-p">@@P_TIME@@</p>
+    <div class="vp-legend" data-draw="legend" data-cfg="time" data-source="results"></div>
+    <div class="vp-grid">
+      <div class="vp-fig" id="time-none">
+        <h3 class="vp-h3">No head</h3>
+        <div class="vp-chart" data-draw="cols" data-legend="off" data-cfg="time" data-panel="No head" data-source="results"></div>
+      </div>
+      <div class="vp-fig" id="time-mlp">
+        <h3 class="vp-h3">MLP head</h3>
+        <div class="vp-chart" data-draw="cols" data-legend="off" data-cfg="time" data-panel="MLP head" data-source="results"></div>
+      </div>
+      <div class="vp-fig" id="time-ridge">
+        <h3 class="vp-h3">Ridge head</h3>
+        <div class="vp-chart" data-draw="cols" data-legend="off" data-cfg="time" data-panel="Ridge head" data-source="results"></div>
+      </div>
+      <div class="vp-fig" id="time-oracle">
+        <h3 class="vp-h3">Oracle, same policy</h3>
+        <div class="vp-chart" data-draw="cols" data-legend="off" data-cfg="time" data-panel="Oracle, same policy" data-source="results"></div>
+      </div>
+    </div>
+    <p class="vp-cap">Seconds per 96-token request, one scale for all graphs. A stall is the time a layer waits for experts; it is divided by what the link was doing meanwhile. Base is everything that is not a stall, the predictor, or dispatch and cache management: the model's layers, the draft, sampling and the engine.</p>
+    <div class="vp-grid">
+      <div class="vp-fig" id="share-none">
+        <h3 class="vp-h3">No head, as shares</h3>
+        <div class="vp-chart" data-draw="cols" data-legend="off" data-cfg="timeShare" data-panel="No head" data-source="results"></div>
+      </div>
+      <div class="vp-fig" id="share-mlp">
+        <h3 class="vp-h3">MLP head, as shares</h3>
+        <div class="vp-chart" data-draw="cols" data-legend="off" data-cfg="timeShare" data-panel="MLP head" data-source="results"></div>
+      </div>
+      <div class="vp-fig" id="share-ridge">
+        <h3 class="vp-h3">Ridge head, as shares</h3>
+        <div class="vp-chart" data-draw="cols" data-legend="off" data-cfg="timeShare" data-panel="Ridge head" data-source="results"></div>
+      </div>
+      <div class="vp-fig" id="share-oracle">
+        <h3 class="vp-h3">Oracle, same policy, as shares</h3>
+        <div class="vp-chart" data-draw="cols" data-legend="off" data-cfg="timeShare" data-panel="Oracle, same policy" data-source="results"></div>
+      </div>
+    </div>
+    <p class="vp-cap">@@C_SHARE@@</p>
+    <details class="vp-notes vp-numbers" id="time-numbers">
+      <summary class="vp-notes-sum">Numbers: time split at every loaded size</summary>
+      <h3 class="vp-h3">No head</h3>
+      <div class="vp-scroll"><table class="vp-table" data-source="results" data-row-key="key">
+        <thead><tr><th class="vp-th vp-num" data-field="xlabel">Loaded</th><th class="vp-th vp-num" data-field="latency_s" data-fmt="s2">Latency</th><th class="vp-th vp-num" data-field="stall_s" data-fmt="s2">Stalled on copies</th><th class="vp-th vp-num" data-field="stall_pct" data-fmt="pct1">Stalled share</th><th class="vp-th vp-num" data-field="base_s" data-fmt="s2">Base</th><th class="vp-th vp-num" data-field="mgmt_s" data-fmt="s2">Dispatch and management</th><th class="vp-th vp-num" data-field="predictor_ms" data-fmt="ms">Predictor</th><th class="vp-th vp-num" data-field="link_busy_pct" data-fmt="pct1">Link busy</th><th class="vp-th vp-num" data-field="gib_s" data-fmt="r2">GiB per second</th></tr></thead>
+        <tbody data-draw="rows" data-fig="ttable" data-panel="No head"></tbody>
+      </table></div>
+      <h3 class="vp-h3">MLP head</h3>
+      <div class="vp-scroll"><table class="vp-table" data-source="results" data-row-key="key">
+        <thead><tr><th class="vp-th vp-num" data-field="xlabel">Loaded</th><th class="vp-th vp-num" data-field="latency_s" data-fmt="s2">Latency</th><th class="vp-th vp-num" data-field="stall_s" data-fmt="s2">Stalled on copies</th><th class="vp-th vp-num" data-field="stall_pct" data-fmt="pct1">Stalled share</th><th class="vp-th vp-num" data-field="base_s" data-fmt="s2">Base</th><th class="vp-th vp-num" data-field="mgmt_s" data-fmt="s2">Dispatch and management</th><th class="vp-th vp-num" data-field="predictor_ms" data-fmt="ms">Predictor</th><th class="vp-th vp-num" data-field="link_busy_pct" data-fmt="pct1">Link busy</th><th class="vp-th vp-num" data-field="gib_s" data-fmt="r2">GiB per second</th></tr></thead>
+        <tbody data-draw="rows" data-fig="ttable" data-panel="MLP head"></tbody>
+      </table></div>
+      <h3 class="vp-h3">Ridge head</h3>
+      <div class="vp-scroll"><table class="vp-table" data-source="results" data-row-key="key">
+        <thead><tr><th class="vp-th vp-num" data-field="xlabel">Loaded</th><th class="vp-th vp-num" data-field="latency_s" data-fmt="s2">Latency</th><th class="vp-th vp-num" data-field="stall_s" data-fmt="s2">Stalled on copies</th><th class="vp-th vp-num" data-field="stall_pct" data-fmt="pct1">Stalled share</th><th class="vp-th vp-num" data-field="base_s" data-fmt="s2">Base</th><th class="vp-th vp-num" data-field="mgmt_s" data-fmt="s2">Dispatch and management</th><th class="vp-th vp-num" data-field="predictor_ms" data-fmt="ms">Predictor</th><th class="vp-th vp-num" data-field="link_busy_pct" data-fmt="pct1">Link busy</th><th class="vp-th vp-num" data-field="gib_s" data-fmt="r2">GiB per second</th></tr></thead>
+        <tbody data-draw="rows" data-fig="ttable" data-panel="Ridge head"></tbody>
+      </table></div>
+      <h3 class="vp-h3">Oracle, same policy</h3>
+      <div class="vp-scroll"><table class="vp-table" data-source="results" data-row-key="key">
+        <thead><tr><th class="vp-th vp-num" data-field="xlabel">Loaded</th><th class="vp-th vp-num" data-field="latency_s" data-fmt="s2">Latency</th><th class="vp-th vp-num" data-field="stall_s" data-fmt="s2">Stalled on copies</th><th class="vp-th vp-num" data-field="stall_pct" data-fmt="pct1">Stalled share</th><th class="vp-th vp-num" data-field="base_s" data-fmt="s2">Base</th><th class="vp-th vp-num" data-field="mgmt_s" data-fmt="s2">Dispatch and management</th><th class="vp-th vp-num" data-field="predictor_ms" data-fmt="ms">Predictor</th><th class="vp-th vp-num" data-field="link_busy_pct" data-fmt="pct1">Link busy</th><th class="vp-th vp-num" data-field="gib_s" data-fmt="r2">GiB per second</th></tr></thead>
+        <tbody data-draw="rows" data-fig="ttable" data-panel="Oracle, same policy"></tbody>
+      </table></div>
+      <p class="vp-cap">Means over the timeline requests of ten prompts. Link busy is the share of the request during which a copy was running. GiB per second is all data copied divided by the length of the request; the link moves 12.5 GiB per second when busy.</p>
+    </details>
+  </section>
+
+  <section class="vp-sec" id="account">
+    <h2 class="vp-h2">@@H_ACCOUNT@@</h2>
+    <p class="vp-p">@@P_ACCOUNT@@</p>
+    <div class="vp-legend" data-draw="legend" data-cfg="account" data-source="results"></div>
+    <div class="vp-grid3">
+      <div class="vp-fig" id="account-mlp">
+        <h3 class="vp-h3">MLP head against no head</h3>
+        <div class="vp-chart" data-draw="cols" data-legend="off" data-cfg="account" data-panel="MLP head" data-source="results"></div>
+      </div>
+      <div class="vp-fig" id="account-ridge">
+        <h3 class="vp-h3">Ridge head against no head</h3>
+        <div class="vp-chart" data-draw="cols" data-legend="off" data-cfg="account" data-panel="Ridge head" data-source="results"></div>
+      </div>
+      <div class="vp-fig" id="account-oracle">
+        <h3 class="vp-h3">Oracle against no head</h3>
+        <div class="vp-chart" data-draw="cols" data-legend="off" data-cfg="account" data-panel="Oracle, same policy" data-source="results"></div>
+      </div>
+    </div>
+    <p class="vp-cap">Seconds per request on the same prompts, one scale for all graphs. Bars below zero make the request faster, bars above zero make it slower; the black line is the net change. A request's latency is the link time of all its copies, minus the part hidden outside stalls, plus the time outside stalls, so the parts add up to the net change exactly. The two sizes below 1% loaded are off this scale and only in the table: there the MLP head is 5.5 s and 17.2 s slower, almost all of it bad prefetch copies.</p>
+    <p class="vp-p">@@P_ACCOUNT2@@</p>
+    <details class="vp-notes vp-numbers" id="account-numbers">
+      <summary class="vp-notes-sum">Numbers: the change against no head, by cause</summary>
+      <h3 class="vp-h3">MLP head</h3>
+      <div class="vp-scroll"><table class="vp-table" data-source="results" data-row-key="key">
+        <thead><tr><th class="vp-th vp-num" data-field="xlabel">Loaded</th><th class="vp-th vp-num" data-field="net_s" data-fmt="ss2">Net change</th><th class="vp-th vp-num" data-field="need_s" data-fmt="ss2">Needed copies</th><th class="vp-th vp-num" data-field="bad_s" data-fmt="ss2">Bad prefetch copies</th><th class="vp-th vp-num" data-field="hidden_s" data-fmt="ss2">Hidden behind computation</th><th class="vp-th vp-num" data-field="hiddisp_s" data-fmt="ss2">Hidden behind dispatch</th><th class="vp-th vp-num" data-field="mgmt_s" data-fmt="ss2">Dispatch and management</th><th class="vp-th vp-num" data-field="pred_s" data-fmt="ss2">Predictor</th><th class="vp-th vp-num" data-field="other_s" data-fmt="ss2">Other</th><th class="vp-th vp-num" data-field="ratio" data-fmt="ratio">Latency ratio</th></tr></thead>
+        <tbody data-draw="rows" data-fig="atable" data-panel="MLP head"></tbody>
+      </table></div>
+      <h3 class="vp-h3">Ridge head</h3>
+      <div class="vp-scroll"><table class="vp-table" data-source="results" data-row-key="key">
+        <thead><tr><th class="vp-th vp-num" data-field="xlabel">Loaded</th><th class="vp-th vp-num" data-field="net_s" data-fmt="ss2">Net change</th><th class="vp-th vp-num" data-field="need_s" data-fmt="ss2">Needed copies</th><th class="vp-th vp-num" data-field="bad_s" data-fmt="ss2">Bad prefetch copies</th><th class="vp-th vp-num" data-field="hidden_s" data-fmt="ss2">Hidden behind computation</th><th class="vp-th vp-num" data-field="hiddisp_s" data-fmt="ss2">Hidden behind dispatch</th><th class="vp-th vp-num" data-field="mgmt_s" data-fmt="ss2">Dispatch and management</th><th class="vp-th vp-num" data-field="pred_s" data-fmt="ss2">Predictor</th><th class="vp-th vp-num" data-field="other_s" data-fmt="ss2">Other</th><th class="vp-th vp-num" data-field="ratio" data-fmt="ratio">Latency ratio</th></tr></thead>
+        <tbody data-draw="rows" data-fig="atable" data-panel="Ridge head"></tbody>
+      </table></div>
+      <h3 class="vp-h3">Oracle, same policy</h3>
+      <div class="vp-scroll"><table class="vp-table" data-source="results" data-row-key="key">
+        <thead><tr><th class="vp-th vp-num" data-field="xlabel">Loaded</th><th class="vp-th vp-num" data-field="net_s" data-fmt="ss2">Net change</th><th class="vp-th vp-num" data-field="need_s" data-fmt="ss2">Needed copies</th><th class="vp-th vp-num" data-field="bad_s" data-fmt="ss2">Bad prefetch copies</th><th class="vp-th vp-num" data-field="hidden_s" data-fmt="ss2">Hidden behind computation</th><th class="vp-th vp-num" data-field="hiddisp_s" data-fmt="ss2">Hidden behind dispatch</th><th class="vp-th vp-num" data-field="mgmt_s" data-fmt="ss2">Dispatch and management</th><th class="vp-th vp-num" data-field="pred_s" data-fmt="ss2">Predictor</th><th class="vp-th vp-num" data-field="other_s" data-fmt="ss2">Other</th><th class="vp-th vp-num" data-field="ratio" data-fmt="ratio">Latency ratio</th></tr></thead>
+        <tbody data-draw="rows" data-fig="atable" data-panel="Oracle, same policy"></tbody>
+      </table></div>
+      <p class="vp-cap">Needed copies: link time of demand copies and good prefetches, minus the link time of the demand copies without a head. Bad prefetch copies: link time of prefetches that were never used. Hidden behind computation or behind dispatch: copy time that ran while no layer was waiting, split by what the host was doing. Other: base time and idle link time inside stalls.</p>
+    </details>
+  </section>
+
+  <section class="vp-sec" id="hidden">
+    <h2 class="vp-h2">@@H_HIDDEN@@</h2>
+    <p class="vp-p">@@P_HIDDEN@@</p>
+    <div class="vp-legend" data-draw="legend" data-cfg="hide" data-source="results"></div>
+    <div class="vp-grid">
+      <div class="vp-fig" id="hide-none">
+        <h3 class="vp-h3">No head: copied per pass</h3>
+        <div class="vp-chart" data-draw="cols" data-legend="off" data-cfg="hide" data-panel="No head" data-source="results"></div>
+      </div>
+      <div class="vp-fig" id="hide-mlp">
+        <h3 class="vp-h3">MLP head: copied per pass</h3>
+        <div class="vp-chart" data-draw="cols" data-legend="off" data-cfg="hide" data-panel="MLP head" data-source="results"></div>
+      </div>
+      <div class="vp-fig" id="hide-ridge">
+        <h3 class="vp-h3">Ridge head: copied per pass</h3>
+        <div class="vp-chart" data-draw="cols" data-legend="off" data-cfg="hide" data-panel="Ridge head" data-source="results"></div>
+      </div>
+      <div class="vp-fig" id="hide-oracle">
+        <h3 class="vp-h3">Oracle, same policy: copied per pass</h3>
+        <div class="vp-chart" data-draw="cols" data-legend="off" data-cfg="hide" data-panel="Oracle, same policy" data-source="results"></div>
+      </div>
+    </div>
+    <p class="vp-cap">GiB of expert weights copied per verification pass, by type. Solid is exposed (a layer was waiting). The two lighter shades are hidden: behind the host's prefetch dispatch (medium) and behind model computation (light). Mean over the verification passes of a request, the prompt pass left out. One scale for all graphs.</p>
+    <div class="vp-grid">
+      <div class="vp-fig" id="rate-none">
+        <h3 class="vp-h3">No head: link throughput</h3>
+        <div class="vp-chart" data-draw="cols" data-legend="off" data-cfg="hideRate" data-panel="No head" data-source="results"></div>
+      </div>
+      <div class="vp-fig" id="rate-mlp">
+        <h3 class="vp-h3">MLP head: link throughput</h3>
+        <div class="vp-chart" data-draw="cols" data-legend="off" data-cfg="hideRate" data-panel="MLP head" data-source="results"></div>
+      </div>
+      <div class="vp-fig" id="rate-ridge">
+        <h3 class="vp-h3">Ridge head: link throughput</h3>
+        <div class="vp-chart" data-draw="cols" data-legend="off" data-cfg="hideRate" data-panel="Ridge head" data-source="results"></div>
+      </div>
+      <div class="vp-fig" id="rate-oracle">
+        <h3 class="vp-h3">Oracle, same policy: link throughput</h3>
+        <div class="vp-chart" data-draw="cols" data-legend="off" data-cfg="hideRate" data-panel="Oracle, same policy" data-source="results"></div>
+      </div>
+    </div>
+    <p class="vp-cap">The same copies per unit of time: GiB copied in a pass divided by the length of the pass. The dotted line is the link copying without pause.</p>
+    <div class="vp-grid3">
+      <div class="vp-fig" id="hidepct-mlp">
+        <h3 class="vp-h3">MLP head: share of compute time with a hidden copy running</h3>
+        <div class="vp-chart" data-draw="cols" data-legend="off" data-cfg="hidePct" data-panel="MLP head" data-source="results"></div>
+      </div>
+      <div class="vp-fig" id="hidepct-ridge">
+        <h3 class="vp-h3">Ridge head: share of compute time with a hidden copy running</h3>
+        <div class="vp-chart" data-draw="cols" data-legend="off" data-cfg="hidePct" data-panel="Ridge head" data-source="results"></div>
+      </div>
+      <div class="vp-fig" id="hidepct-oracle">
+        <h3 class="vp-h3">Oracle: share of compute time with a hidden copy running</h3>
+        <div class="vp-chart" data-draw="cols" data-legend="off" data-cfg="hidePct" data-panel="Oracle, same policy" data-source="results"></div>
+      </div>
+    </div>
+    <p class="vp-cap">@@C_HIDEPCT@@</p>
+    <p class="vp-p">@@P_HIDDEN2@@</p>
+    <details class="vp-notes vp-numbers" id="hidden-numbers">
+      <summary class="vp-notes-sum">Numbers: where prefetch copy time falls, and timing of prefetches</summary>
+      <h3 class="vp-h3">MLP head</h3>
+      <div class="vp-scroll"><table class="vp-table" data-source="results" data-row-key="key">
+        <thead><tr><th class="vp-th vp-num" data-field="xlabel">Loaded</th><th class="vp-th vp-num" data-field="exposed_pre_pct" data-fmt="pct1">Prefetch copy time exposed</th><th class="vp-th vp-num" data-field="hidden_disp_pct" data-fmt="pct1">Hidden behind dispatch</th><th class="vp-th vp-num" data-field="hidden_comp_pct" data-fmt="pct1">Hidden behind computation</th><th class="vp-th vp-num" data-field="compute_used_pct" data-fmt="pct1">Compute time with a hidden copy</th><th class="vp-th vp-num" data-field="between_busy_pct" data-fmt="pct1">Link busy between dispatch and next layer</th><th class="vp-th vp-num" data-field="exposed_bad_s" data-fmt="s2">Stall behind bad prefetches</th><th class="vp-th vp-num" data-field="lead_ms" data-fmt="ms1">Median lead</th><th class="vp-th vp-num" data-field="reload_after_prefetch" data-fmt="int">Reloads after eviction by a prefetch</th></tr></thead>
+        <tbody data-draw="rows" data-fig="ttable" data-panel="MLP head"></tbody>
+      </table></div>
+      <h3 class="vp-h3">Ridge head</h3>
+      <div class="vp-scroll"><table class="vp-table" data-source="results" data-row-key="key">
+        <thead><tr><th class="vp-th vp-num" data-field="xlabel">Loaded</th><th class="vp-th vp-num" data-field="exposed_pre_pct" data-fmt="pct1">Prefetch copy time exposed</th><th class="vp-th vp-num" data-field="hidden_disp_pct" data-fmt="pct1">Hidden behind dispatch</th><th class="vp-th vp-num" data-field="hidden_comp_pct" data-fmt="pct1">Hidden behind computation</th><th class="vp-th vp-num" data-field="compute_used_pct" data-fmt="pct1">Compute time with a hidden copy</th><th class="vp-th vp-num" data-field="between_busy_pct" data-fmt="pct1">Link busy between dispatch and next layer</th><th class="vp-th vp-num" data-field="exposed_bad_s" data-fmt="s2">Stall behind bad prefetches</th><th class="vp-th vp-num" data-field="lead_ms" data-fmt="ms1">Median lead</th><th class="vp-th vp-num" data-field="reload_after_prefetch" data-fmt="int">Reloads after eviction by a prefetch</th></tr></thead>
+        <tbody data-draw="rows" data-fig="ttable" data-panel="Ridge head"></tbody>
+      </table></div>
+      <h3 class="vp-h3">Oracle, same policy</h3>
+      <div class="vp-scroll"><table class="vp-table" data-source="results" data-row-key="key">
+        <thead><tr><th class="vp-th vp-num" data-field="xlabel">Loaded</th><th class="vp-th vp-num" data-field="exposed_pre_pct" data-fmt="pct1">Prefetch copy time exposed</th><th class="vp-th vp-num" data-field="hidden_disp_pct" data-fmt="pct1">Hidden behind dispatch</th><th class="vp-th vp-num" data-field="hidden_comp_pct" data-fmt="pct1">Hidden behind computation</th><th class="vp-th vp-num" data-field="compute_used_pct" data-fmt="pct1">Compute time with a hidden copy</th><th class="vp-th vp-num" data-field="between_busy_pct" data-fmt="pct1">Link busy between dispatch and next layer</th><th class="vp-th vp-num" data-field="exposed_bad_s" data-fmt="s2">Stall behind bad prefetches</th><th class="vp-th vp-num" data-field="lead_ms" data-fmt="ms1">Median lead</th><th class="vp-th vp-num" data-field="reload_after_prefetch" data-fmt="int">Reloads after eviction by a prefetch</th></tr></thead>
+        <tbody data-draw="rows" data-fig="ttable" data-panel="Oracle, same policy"></tbody>
+      </table></div>
+      <p class="vp-cap">Per request, means over ten prompts. The first three columns split the link time of all prefetches and add up to 100%. Compute time is the base time of the request. Lead is the time from a prefetch landing to its first use. A reload is a demand copy of an expert that a prefetch had evicted earlier in the same pass.</p>
+    </details>
+  </section>
+
+  <section class="vp-sec" id="link">
+    <h2 class="vp-h2">@@H_LINK@@</h2>
+    <p class="vp-p">@@P_LINK@@</p>
+    <div class="vp-grid">
+      <div class="vp-fig" id="link-busy">
+        <h3 class="vp-h3">Share of the request with a copy running</h3>
+        <div class="vp-chart" data-draw="line" data-cfg="linkBusy" data-source="results"></div>
+        <p class="vp-cap">@@C_LINKBUSY@@</p>
+      </div>
+      <div class="vp-fig" id="link-gib">
+        <h3 class="vp-h3">Data copied per verification pass</h3>
+        <div class="vp-chart" data-draw="line" data-cfg="linkGib" data-source="results"></div>
+        <p class="vp-cap">@@C_LINKGIB@@</p>
+      </div>
+    </div>
+    <details class="vp-notes vp-numbers" id="link-numbers">
+      <summary class="vp-notes-sum">Numbers: one verification pass at every loaded size</summary>
+      <h3 class="vp-h3">No head</h3>
+      <div class="vp-scroll"><table class="vp-table" data-source="results" data-row-key="key">
+        <thead><tr><th class="vp-th vp-num" data-field="xlabel">Loaded</th><th class="vp-th vp-num" data-field="pass_ms" data-fmt="ms">Pass length</th><th class="vp-th vp-num" data-field="stall_pass_ms" data-fmt="ms">Stalled</th><th class="vp-th vp-num" data-field="compute_ms" data-fmt="ms">Computation</th><th class="vp-th vp-num" data-field="mgmt_pass_ms" data-fmt="ms">Dispatch</th><th class="vp-th vp-num" data-field="gib_pass" data-fmt="r2">GiB per pass</th><th class="vp-th vp-num" data-field="busy_pct" data-fmt="pct1">Link busy</th></tr></thead>
+        <tbody data-draw="rows" data-fig="link" data-panel="No head"></tbody>
+      </table></div>
+      <h3 class="vp-h3">MLP head</h3>
+      <div class="vp-scroll"><table class="vp-table" data-source="results" data-row-key="key">
+        <thead><tr><th class="vp-th vp-num" data-field="xlabel">Loaded</th><th class="vp-th vp-num" data-field="pass_ms" data-fmt="ms">Pass length</th><th class="vp-th vp-num" data-field="stall_pass_ms" data-fmt="ms">Stalled</th><th class="vp-th vp-num" data-field="compute_ms" data-fmt="ms">Computation</th><th class="vp-th vp-num" data-field="mgmt_pass_ms" data-fmt="ms">Dispatch</th><th class="vp-th vp-num" data-field="gib_pass" data-fmt="r2">GiB per pass</th><th class="vp-th vp-num" data-field="busy_pct" data-fmt="pct1">Link busy</th></tr></thead>
+        <tbody data-draw="rows" data-fig="link" data-panel="MLP head"></tbody>
+      </table></div>
+      <h3 class="vp-h3">Ridge head</h3>
+      <div class="vp-scroll"><table class="vp-table" data-source="results" data-row-key="key">
+        <thead><tr><th class="vp-th vp-num" data-field="xlabel">Loaded</th><th class="vp-th vp-num" data-field="pass_ms" data-fmt="ms">Pass length</th><th class="vp-th vp-num" data-field="stall_pass_ms" data-fmt="ms">Stalled</th><th class="vp-th vp-num" data-field="compute_ms" data-fmt="ms">Computation</th><th class="vp-th vp-num" data-field="mgmt_pass_ms" data-fmt="ms">Dispatch</th><th class="vp-th vp-num" data-field="gib_pass" data-fmt="r2">GiB per pass</th><th class="vp-th vp-num" data-field="busy_pct" data-fmt="pct1">Link busy</th></tr></thead>
+        <tbody data-draw="rows" data-fig="link" data-panel="Ridge head"></tbody>
+      </table></div>
+      <h3 class="vp-h3">Oracle, same policy</h3>
+      <div class="vp-scroll"><table class="vp-table" data-source="results" data-row-key="key">
+        <thead><tr><th class="vp-th vp-num" data-field="xlabel">Loaded</th><th class="vp-th vp-num" data-field="pass_ms" data-fmt="ms">Pass length</th><th class="vp-th vp-num" data-field="stall_pass_ms" data-fmt="ms">Stalled</th><th class="vp-th vp-num" data-field="compute_ms" data-fmt="ms">Computation</th><th class="vp-th vp-num" data-field="mgmt_pass_ms" data-fmt="ms">Dispatch</th><th class="vp-th vp-num" data-field="gib_pass" data-fmt="r2">GiB per pass</th><th class="vp-th vp-num" data-field="busy_pct" data-fmt="pct1">Link busy</th></tr></thead>
+        <tbody data-draw="rows" data-fig="link" data-panel="Oracle, same policy"></tbody>
+      </table></div>
+      <p class="vp-cap">Means over the verification passes of ten prompts, prompt pass left out. A pass is three positions through 48 layers. Computation is the time outside stalls and outside dispatch.</p>
+    </details>
+    <h3 class="vp-h3">One request, pass by pass</h3>
+    <p class="vp-p">Each bar is one verification pass, averaged over the prompts that reach it. Choose a configuration and a loaded size.</p>
+    <div class="vp-pick" data-draw="pick" data-fig="pass" data-source="results"></div>
+    <div class="vp-legend" data-draw="legend" data-cfg="passGib" data-source="results"></div>
+    <div class="vp-grid3">
+      <div class="vp-fig" id="pass-gib">
+        <h3 class="vp-h3">Data copied per pass, by type</h3>
+        <div class="vp-chart" data-draw="cols" data-legend="off" data-cfg="passGib" data-follow="pass" data-source="results"></div>
+        <p class="vp-cap">GiB per pass. The scale is shared by the configurations at one loaded size.</p>
+      </div>
+      <div class="vp-fig" id="pass-rate">
+        <h3 class="vp-h3">Link throughput per pass</h3>
+        <div class="vp-chart" data-draw="cols" data-legend="off" data-cfg="passRate" data-follow="pass" data-source="results"></div>
+        <p class="vp-cap">GiB copied in the pass divided by the length of the pass. The dotted line is the link copying without pause.</p>
+      </div>
+      <div class="vp-fig" id="pass-pct">
+        <h3 class="vp-h3">Share of the pass's compute time with a hidden copy running</h3>
+        <div class="vp-chart" data-draw="cols" data-legend="off" data-cfg="passPct" data-follow="pass" data-source="results"></div>
+        <p class="vp-cap">The first verification pass has no prediction yet, so nothing is prefetched in it. After that the pattern does not change over the request.</p>
+      </div>
+    </div>
+  </section>

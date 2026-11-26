@@ -1,0 +1,11 @@
+{
+ "residency": "/home/ubuntu/cs2430-bottleneck4/residency/__init__.py",
+ "backend": "async-cuda",
+ "slots": 768,
+ "requests": 3,
+ "passes": 219,
+ "runtime_loads": 77634,
+ "reference_loads": 77634,
+ "mismatching_passes": 0,
+ "loads_per_pass": 354.4931506849315
+}

@@ -1,0 +1,118 @@
+{
+  "protocol": "vpr-system-20261106-v1",
+  "prompts": [
+    {
+      "id": "system_20261106_00",
+      "category": "arithmetic",
+      "prompt": "A field station has 17 sealed trays with 23 samples each. Researchers discard 29 samples and divide the rest equally among seven teams. Explain how many samples remain and whether the division is exact.",
+      "input_tokens": 43
+    },
+    {
+      "id": "system_20261106_01",
+      "category": "code",
+      "prompt": "Write a Python function that merges overlapping half-open integer intervals while preserving gaps. Explain the treatment of touching endpoints and give two illustrative tests.",
+      "input_tokens": 28
+    },
+    {
+      "id": "system_20261106_02",
+      "category": "systems",
+      "prompt": "Compare a write-through cache with a write-back cache for a small battery-powered environmental logger. Discuss what happens after sudden power loss.",
+      "input_tokens": 26
+    },
+    {
+      "id": "system_20261106_03",
+      "category": "language",
+      "prompt": "Rewrite this notice so a new laboratory assistant can understand it: \"Prior to commencing calibration, ascertain that all apertures are unobstructed and document ambient conditions.\" Explain two changes.",
+      "input_tokens": 40
+    },
+    {
+      "id": "system_20261106_04",
+      "category": "reasoning",
+      "prompt": "Three sealed boxes are marked red, blue, and mixed. Every label is wrong. Each box contains only red beads, only blue beads, or both. Describe how one sampled bead can identify every box.",
+      "input_tokens": 41
+    },
+    {
+      "id": "system_20261106_05",
+      "category": "science",
+      "prompt": "Why can a metal handrail feel colder than a wooden handrail when both have spent the night in the same unheated room? Distinguish temperature from heat flow.",
+      "input_tokens": 34
+    },
+    {
+      "id": "system_20261106_06",
+      "category": "planning",
+      "prompt": "A neighborhood archive can digitize only 120 pages each afternoon. It has 310 letters, 165 receipts, and 85 notebook pages, each one page long. Design a four-afternoon schedule that completes the work and explain its spare capacity.",
+      "input_tokens": 57
+    },
+    {
+      "id": "system_20261106_07",
+      "category": "long_systems",
+      "prompt": "Design a compact monitoring protocol for a remote river sensor. The sensor wakes every ten minutes, measures temperature and water level, and can transmit at most 80 bytes per wake. Wireless connectivity is intermittent. The base station sometimes receives duplicate or out-of-order messages. The sensor has a small flash log and its clock drifts over several days. Maintenance visits occur monthly, so a protocol must recover after both device reboot and base-station restart. Describe message fields, sequence numbering, timestamp handling, acknowledgments, and how to avoid silently losing readings. Explain one tradeoff between battery use and reliability. Do not assume a reliable continuous connection.",
+      "input_tokens": 128
+    },
+    {
+      "id": "system_20261106_08",
+      "category": "long_analysis",
+      "prompt": "An engineering team compares two database designs for a museum catalog. The catalog stores objects, restoration events, loans, and photographs. Curators frequently search by approximate creation date and material. Registrars need an exact history of which institution held each object on a given day. New photographs are added daily, while object descriptions are corrected slowly. A restoration event may involve several objects and several conservators, and corrections to past records must remain auditable. Suggest a normalized relational design, identify two useful indexes, and explain how you would represent uncertain historical dates without inventing precision. State one query that should be tested before adopting the design.",
+      "input_tokens": 126
+    },
+    {
+      "id": "system_20261106_09",
+      "category": "short",
+      "prompt": "Explain why a checksum alone cannot authenticate a message from an unknown sender.",
+      "input_tokens": 15
+    }
+  ],
+  "repeats": 3,
+  "modes": [
+    "demand",
+    "old_ridge",
+    "new_ridge",
+    "new_mlp",
+    "oracle",
+    "belady"
+  ],
+  "slots": [
+    64,
+    8
+  ],
+  "max_tokens": 24,
+  "warmups_per_mode": 1,
+  "cache_state": "cold before each request; prefix caching disabled",
+  "seed": 2430,
+  "gamma": 2,
+  "threads": 4,
+  "max_model_len": 512,
+  "max_num_batched_tokens": 512,
+  "temperature": 0,
+  "ignore_eos": true,
+  "transfer_mode": "async",
+  "top_k": 8,
+  "lookahead": 4,
+  "execution_tracing": false,
+  "profiler": false,
+  "async_cuda_event_metrics": false,
+  "artifacts": {
+    "old_ridge": {
+      "path": "/home/ubuntu/cs2430-bottleneck7/experiments/residency_ridge_alpha10000_v1/draft_ridge.npz",
+      "sha256": "3460810461d1735699587dd99794a2c5b16abbae7550c4beaf3a04bce955d2c4"
+    },
+    "new_ridge": {
+      "path": "/home/ubuntu/cs2430-bottleneck7/experiments/vpr_prediction_scaling_20261106_v2/1463/ridge_best.npz",
+      "sha256": "bfd1ce7527a16ca9346a9e14c709c6d2f32363cc7a0fb69808a678083bff2e8e"
+    },
+    "new_mlp": {
+      "path": "/home/ubuntu/cs2430-bottleneck7/experiments/vpr_prediction_scaling_20261106_v2/1463/mlp_best.npz",
+      "sha256": "c4cb9d4de943e0bd442161db398bfbcbcd7ee6e2b1417ba39faed8a260e35a25"
+    }
+  },
+  "ranking": "score descending then expert ID ascending; legacy residency tie disabled explicitly",
+  "ordering": "six-mode cyclic rotations across prompt/repeat, reverse on odd repetition",
+  "resource_ceiling_seconds": 7200,
+  "head_training_dataset_sha256": "fea5ca292b0ef5ff739a639d7083ddc09ad91b3105adaca0e5c4c90ba779daac",
+  "source_sha256": "e40081db1390ea8fd34747c30685dd3b826d519986bff2570743a292b97cfebf",
+  "model_metadata_sha256": {
+    "models/qwen3-target/config.json": "2850ddb3bf7aecad20b611e2d44f3077fc8193f4827c93beddd4c02ad63c2297",
+    "models/qwen3-target/model.safetensors.index.json": "df0d481ec595c55a0ba58426d517390c6214a566ec4ff1c8fc4bbce9f57b3c24",
+    "models/eagle3-draft/config.json": "342fde55eea6e019aa7d211bbc8dddc2d46c2395affd5a91a25ac57aff71529f"
+  }
+}

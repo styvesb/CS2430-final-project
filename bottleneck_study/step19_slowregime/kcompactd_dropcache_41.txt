@@ -1,0 +1,52 @@
+== before 2026-11-23T14:34:41Z free_MB 124919
+kcompactd0      00:29:03
+pgmigrate_success 6142278
+pgmigrate_fail 381948394
+compact_migrate_scanned 444043169
+compact_free_scanned 403080648
+compact_isolated 394778916
+compact_stall 6245
+compact_fail 4042
+compact_success 2203
+compact_daemon_wake 3665
+compact_daemon_migrate_scanned 345189705
+compact_daemon_free_scanned 354597592
+== loaded 2026-11-23T14:37:57Z free_MB 2086
+kcompactd0      00:29:14
+pgmigrate_success 6217830
+pgmigrate_fail 384010573
+compact_migrate_scanned 446443464
+compact_free_scanned 410436282
+compact_isolated 397003398
+compact_stall 6263
+compact_fail 4048
+compact_success 2215
+compact_daemon_wake 3738
+compact_daemon_migrate_scanned 347498306
+compact_daemon_free_scanned 361953118
+== dropped 2026-11-23T14:38:01Z free_MB 48126
+kcompactd0      00:29:16
+pgmigrate_success 6229381
+pgmigrate_fail 384418457
+compact_migrate_scanned 447517640
+compact_free_scanned 411365817
+compact_isolated 397433906
+compact_stall 6263
+compact_fail 4048
+compact_success 2215
+compact_daemon_wake 3738
+compact_daemon_migrate_scanned 348572482
+compact_daemon_free_scanned 362882653
+== after 2026-11-23T14:40:43Z free_MB 124926
+kcompactd0      00:29:16
+pgmigrate_success 6229381
+pgmigrate_fail 384418457
+compact_migrate_scanned 447517640
+compact_free_scanned 411365817
+compact_isolated 397433906
+compact_stall 6263
+compact_fail 4048
+compact_success 2215
+compact_daemon_wake 3738
+compact_daemon_migrate_scanned 348572482
+compact_daemon_free_scanned 362882653
