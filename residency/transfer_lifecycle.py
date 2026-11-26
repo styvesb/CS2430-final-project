@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from . import execution_trace as xt
 from collections import Counter
+import heapq
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Protocol
@@ -85,7 +86,7 @@ class _Slot:
 
 
 class TransferLifecycle:
-    def __init__(self, capacity, *, max_readers=None):
+    def __init__(self, capacity, *, max_readers=None, page_slots=None, page_of=None):
         if type(capacity) is not int or capacity < 1:
             raise ValueError('Positive integer capacity required')
         self.capacity = capacity
@@ -94,6 +95,22 @@ class TransferLifecycle:
             raise ValueError('Positive reader bound required')
         self._slots = [_Slot() for _ in range(capacity)]
         self._resident = {}
+        # Capacity-independent bookkeeping (same decisions as full scans):
+        # _attention holds the only slot indices whose poll can change state
+        # (LOADING, RETIRING, has readers or a retained predecessor); _empty is
+        # a min-heap of EMPTY slot indices, so reserve still takes the lowest;
+        # _reader_total mirrors the summed reader records of every slot.
+        self._attention = set()
+        # Paged pool: one heap per page; reserve takes the lowest EMPTY slot of
+        # the page that page_of(key) names. Default is one page (the whole pool).
+        self._page_slots = capacity if page_slots is None else page_slots
+        if (type(self._page_slots) is not int or self._page_slots < 1 or capacity % self._page_slots
+                or (self._page_slots != capacity and page_of is None)):
+            raise ValueError('Page size must divide capacity and come with a page function')
+        self._page_of = page_of if self._page_slots != capacity else None
+        self._empty = [list(range(start, start + self._page_slots))
+                       for start in range(0, capacity, self._page_slots)]
+        self._reader_total = 0
         self._next_load = self._next_reader = 0
         self.counts = Counter()
         self._control = None
@@ -115,6 +132,10 @@ class TransferLifecycle:
     def resident(self):
         return dict(self._resident)
 
+    def resident_handle(self, key):
+        """Current handle for one resident key, without copying the mapping."""
+        return self._resident[key]
+
     def state(self, handle):
         return self._slot(handle).state
 
@@ -132,16 +153,21 @@ class TransferLifecycle:
             return self._resident[key]
         if victim is not None:
             self.evict(victim)
-        for index, slot in enumerate(self._slots):
-            if slot.state == State.EMPTY:
-                slot.generation += 1
-                self._next_load += 1
-                handle = LoadIdentity(key, index, slot.generation, self._next_load, origin, attribution)
-                slot.handle, slot.state = handle, State.LOADING
-                self._resident[key] = handle
-                self.counts['reserved'] += 1
-                if xt.active(): xt.transition(self, 'reserve', handle)
-                return handle
+        heap = self._empty[self._page_of(key) if self._page_of is not None else 0]
+        while heap:
+            index = heapq.heappop(heap)
+            slot = self._slots[index]
+            if slot.state != State.EMPTY:
+                continue  # defensive: stale heap entry
+            slot.generation += 1
+            self._next_load += 1
+            handle = LoadIdentity(key, index, slot.generation, self._next_load, origin, attribution)
+            slot.handle, slot.state = handle, State.LOADING
+            self._resident[key] = handle
+            self._attention.add(index)
+            self.counts['reserved'] += 1
+            if xt.active(): xt.transition(self, 'reserve', handle)
+            return handle
         raise WouldBlock('No physically reusable slot; poll/drain and retry')
 
     def _records(self):
@@ -183,6 +209,7 @@ class TransferLifecycle:
                               origin, attribution)
         self._slots[retiring.slot] = _Slot(generation=handle.generation, handle=handle,
             state=State.LOADING, predecessor=old)
+        self._attention.add(retiring.slot)
         self._resident[key] = handle
         self.counts['reserved'] += 1
         self.counts['ordered_replacements'] += 1
@@ -220,7 +247,7 @@ class TransferLifecycle:
             raise LifecycleError('Acquire requires READY or submitted LOADING')
         if slot.state == State.LOADING and (not slot.submitted or establish_dependency is None):
             raise WouldBlock('Transfer not ready')
-        if sum(len(s.readers) for s in self._records()) >= self.max_readers:
+        if self._reader_total >= self.max_readers:
             raise WouldBlock('Reader metadata bound reached')
         if slot.state == State.LOADING:
             # The backend establishes a GPU-side wait, not host completion.
@@ -228,9 +255,54 @@ class TransferLifecycle:
             self.counts['dependency_acquisitions'] += 1
         self._next_reader += 1
         slot.readers[self._next_reader] = None
+        self._reader_total += 1
+        self._attention.add(handle.slot)
         if xt.active(): xt.transition(self, 'acquire', handle, safe_via_dependency=slot.state == State.LOADING, reader_id=self._next_reader)
         self.counts['acquired'] += 1
         return self._next_reader
+
+    def acquire_group(self, keys, establish_dependency):
+        """demand()+acquire() for a whole demand group with one poll (opt-in fast path).
+
+        Same reader records, dependencies and counters as the per-key calls; the
+        only difference is that slot states are observed once for the group.
+        """
+        self._live()
+        self.poll()
+        if self._reader_total + len(keys) > self.max_readers:
+            raise WouldBlock('Reader metadata bound reached')
+        acquired = []
+        for key in keys:
+            handle = self._resident.get(key)
+            if handle is None:
+                raise KeyError(key)
+            slot = self._slots[handle.slot]
+            if slot.handle is not handle or slot.state not in (State.LOADING, State.READY):
+                raise LifecycleError('Acquire requires READY or submitted LOADING')
+            if slot.state == State.LOADING:
+                if not slot.submitted:
+                    raise WouldBlock('Transfer not ready')
+                self.counts['in_flight_hits'] += 1
+                establish_dependency(handle, slot.event)
+                self.counts['dependency_acquisitions'] += 1
+            else:
+                self.counts['ready_hits'] += 1
+            self._next_reader += 1
+            slot.readers[self._next_reader] = None
+            self._reader_total += 1
+            self._attention.add(handle.slot)
+            self.counts['acquired'] += 1
+            acquired.append((handle, self._next_reader))
+        return acquired
+
+    def release_group(self, pairs, event):
+        """release() for every reader of a group, all bound to one completion event."""
+        self._validate_event(event)
+        for handle, reader in pairs:
+            slot = self._slot(handle)
+            if reader not in slot.readers or slot.readers[reader] is not None:
+                raise LifecycleError('Unknown or already released reader')
+            slot.readers[reader] = event
 
     def release(self, handle, reader, event):
         slot = self._slot(handle)
@@ -248,19 +320,32 @@ class TransferLifecycle:
             raise WouldBlock('Execution acquisition not released')
         self._resident.pop(handle.key)
         slot.state = State.RETIRING
+        self._attention.add(handle.slot)
         self.counts['evicted'] += 1
         if xt.active(): xt.transition(self, 'evict', handle)
         if reap:
             self.poll()
 
     def poll(self):
-        for slot in self._slots:
+        # Slots outside _attention are EMPTY, or READY with no readers and no
+        # predecessor; polling those is a no-op, so visiting only _attention
+        # (in index order) is equivalent to the full scan.
+        if not self._attention:
+            return
+        for index in sorted(self._attention):
+            slot = self._slots[index]
             if slot.predecessor is not None:
                 self._poll_record(slot.predecessor)
                 if slot.predecessor.state == State.EMPTY:
                     slot.predecessor = None
                     if xt.active(): xt.transition(self, 'predecessor_retired', slot.handle)
+            before = slot.state
             self._poll_record(slot)
+            if slot.state == State.EMPTY and before != State.EMPTY:
+                heapq.heappush(self._empty[index // self._page_slots], index)
+            if (slot.predecessor is None and not slot.readers
+                    and slot.state in (State.EMPTY, State.READY)):
+                self._attention.discard(index)
 
     def _poll_record(self, slot):
         if slot.state == State.EMPTY:
@@ -285,6 +370,7 @@ class TransferLifecycle:
                 if event.error is not None:
                     raise LifecycleError('Reader failure: safe completion requires backend recovery')
                 del slot.readers[reader]
+                self._reader_total -= 1
                 if xt.active(): xt.transition(self, 'reader_completed', slot.handle, reader_id=reader)
                 self.counts['readers_completed'] += 1
         if (slot.state == State.RETIRING and not slot.readers and slot.predecessor is None

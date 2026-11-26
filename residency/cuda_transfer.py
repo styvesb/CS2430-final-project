@@ -42,6 +42,22 @@ class _CudaCompletion:
         return self.recorded and self.backend._cuda(self.event.query, 'event.query')
 
 
+class _GroupCompletion(_CudaCompletion):
+    """One compute-stream event shared by all readers of a demand group.
+
+    Recorded after the group's kernel was enqueued, exactly where the per-reader
+    events are recorded; completion is monotonic, so a true query is remembered.
+    """
+    def __init__(self, backend):
+        super().__init__(backend, None)
+        self.done = False
+
+    def query(self):
+        if not self.done:
+            self.done = bool(super().query())
+        return self.done
+
+
 class TransferBackend:
     """Single CPU owner and one validated CUDA compute stream; no background worker.
 
@@ -55,8 +71,12 @@ class TransferBackend:
         self.metrics = None
         self.owner_thread = threading.get_ident()
         self.poisoned = None
-        self.lifecycle = TransferLifecycle(store.capacity, max_readers=2*store.capacity)
+        self.lifecycle = TransferLifecycle(store.capacity, max_readers=2*store.capacity,
+            page_slots=getattr(store, 'page_slots', None), page_of=getattr(store, 'page_of', None))
         self.compute_stream = self.transfer_stream = None
+        # Opt-in: one stream check, one poll and one reader event per demand group
+        # instead of per expert. Off by default; never used while tracing or metrics are on.
+        self.group_fastpath = mode == 'async' and os.getenv('VPR_GROUP_FASTPATH', '0') == '1'
         if mode == 'async':
             import torch
             if store.device.type != 'cuda' or len(store.buffers) != 2:
@@ -127,10 +147,11 @@ class TransferBackend:
             self.poisoned = str(error)
             raise LifecycleError('CUDA operation failed; backend poisoned') from error
 
-    def poll(self):
+    def poll(self, *, snapshot=True):
         self._check()
         self.lifecycle.poll()
-        return self.lifecycle.snapshot()
+        # The snapshot scans every slot; hot paths pass snapshot=False.
+        return self.lifecycle.snapshot() if snapshot else None
 
     def load(self, key, origin, attribution, *, victim=None, retiring=None):
         return self._traced('backend.load', lambda: self._load(key, origin, attribution, victim=victim, retiring=retiring))
@@ -146,7 +167,8 @@ class TransferBackend:
             def order(dependencies):
                 for completion in dependencies:
                     if (not isinstance(completion, _CudaCompletion) or completion.backend is not self
-                            or completion.handle is not retiring or not completion.recorded):
+                            or (completion.handle is not retiring and not isinstance(completion, _GroupCompletion))
+                            or not completion.recorded):
                         raise LifecycleError('Replacement dependency must be recorded for the retiring generation')
                     self._cuda(lambda: self.transfer_stream.wait_event(completion.event),
                                'transfer.wait_previous_reader_or_write')
@@ -202,6 +224,36 @@ class TransferBackend:
             self._cuda(lambda: self.compute_stream.wait_event(completion.event), 'compute.wait_ready')
         return self.lifecycle.acquire(handle,
             establish_dependency=dependency if self.mode == 'async' else None)
+
+    def fast_groups(self):
+        return (self.group_fastpath and self.metrics is None and self.debug_trace is None
+                and not xt.active())
+
+    def acquire_group(self, keys):
+        self._check()
+        def dependency(handle, completion):
+            if completion.handle is not handle or not completion.recorded:
+                raise LifecycleError('Unrecorded or mismatched transfer dependency')
+            self._cuda(lambda: self.compute_stream.wait_event(completion.event), 'compute.wait_ready')
+        try:
+            return self.lifecycle.acquire_group(keys, dependency)
+        except WouldBlock as error:
+            if "Reader metadata bound" not in str(error):
+                raise
+            # Back-pressure: with the asynchronous index copy the host can run ahead of the GPU, so reader
+            # records of earlier groups are still pending. Let the compute stream finish them, reap, retry.
+            # The bound check precedes any state change, so the retry starts from a clean state.
+            self._cuda(lambda: self.compute_stream.synchronize(), "compute.synchronize")
+            self.reader_backpressure_syncs = getattr(self, "reader_backpressure_syncs", 0) + 1
+            return self.lifecycle.acquire_group(keys, dependency)
+
+    def release_group(self, pairs):
+        self._check()
+        if pairs:
+            event = _GroupCompletion(self)
+            event.record(self.compute_stream)
+            self.lifecycle.release_group(pairs, event)
+        self.lifecycle.poll()
 
     def release(self, handle, reader):
         self._check()
