@@ -44,6 +44,7 @@ AngelSlim/
 
 # Experiment outputs
 experiments/
+cs2430-experiments
 .DS_Store
 
 # Isolated experimental vLLM source and environment
