@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 from . import execution_trace as xt
+import os
 import torch
+from collections import OrderedDict
 from time import perf_counter_ns
 
 
@@ -38,6 +40,16 @@ class TorchExpertStore:
             raise ValueError("Budget must hold at least one nonempty expert")
         self.capacity = min(int(budget_bytes // self.slot_bytes), len(weights))
         self.allocated_bytes = self.capacity * self.slot_bytes
+        # Optional paging (bottleneck prototype): split the pool into equal pages,
+        # each serving a contiguous layer range, so that all experts of one layer
+        # live in one page of VPR_EXPERT_PAGE_SLOTS slots and the fused kernel can
+        # be given that page alone. Unset or 0 keeps the single shared pool.
+        page = int(os.getenv('VPR_EXPERT_PAGE_SLOTS', '0'))
+        self.layer_count = 1 + max(key[0] for key in weights)
+        if page < 0 or (page and (self.capacity % page or self.capacity // page > self.layer_count)):
+            raise ValueError("Page size must divide capacity, with at most one page per layer")
+        self.page_slots = page or self.capacity
+        self.pages = self.capacity // self.page_slots
         self.weights = {
             key: tuple(t.detach().pin_memory() if pin_memory and self.device.type == "cuda"
                        and not t.is_pinned() else t.detach() for t in tensors)
@@ -46,6 +58,9 @@ class TorchExpertStore:
         self.buffers = tuple(torch.empty((self.capacity, *shape), dtype=dtype,
                                          device=self.device) for shape, dtype in layout)
         self.device = self.buffers[0].device
+
+    def page_of(self, key):
+        return key[0] * self.pages // self.layer_count
 
     def open_transfer_backend(self, mode=None, *, debug_trace=None):
         """Explicit isolated API only; existing runtime load() stays synchronous."""
@@ -88,8 +103,18 @@ class ExpertCache:
         self.attribution_generation = 0
         self.resident = {}
         self.load_origin = {}
-        self.recency = {}
+        # Ordered oldest-touch first, so the scheduler can find an LRU victim
+        # without scanning every resident expert.
+        self.recency = OrderedDict()
+        # Paged pool only: per-page recency (same order as recency, restricted
+        # to the page), which also gives each page's occupancy.
+        self.pages = getattr(store, 'pages', 1)
+        self.page_recency = [OrderedDict() for _ in range(self.pages)] if self.pages > 1 else None
         self.clock = 0
+        # Optional dense residency bitmap (index layer*experts+expert), kept only
+        # when a scheduler asks for it (expected-next-use eviction).
+        self.resident_mask = None
+        self.mask_experts = 0
         self.hits = self.misses = self.loads = self.evictions = 0
         self.peak_occupancy = 0
         from .load_tracking import LoadTracker
@@ -99,13 +124,42 @@ class ExpertCache:
     def capacity(self):
         return self.store.capacity
 
+    @property
+    def group_capacity(self):
+        """Most distinct experts one layer's token group may hold at once."""
+        return self.store.page_slots if self.pages > 1 else self.capacity
+
+    def full_for(self, key):
+        """True when admitting key needs a victim: its page (or the pool) is full."""
+        if self.pages == 1:
+            return len(self.resident) == self.capacity
+        return len(self.page_recency[self.store.page_of(key)]) == self.store.page_slots
+
+    def enable_mask(self, layers, experts):
+        import numpy as np
+        self.resident_mask = np.zeros(layers * experts, dtype=bool)
+        self.mask_experts = experts
+        for layer, expert in self.resident:
+            self.resident_mask[layer * experts + expert] = True
+
+    def _mask(self, key, value):
+        if self.resident_mask is not None:
+            self.resident_mask[key[0] * self.mask_experts + key[1]] = value
+
     def touch(self, key):
         self.clock += 1
         self.recency[key] = self.clock
+        self.recency.move_to_end(key)
+        if self.pages > 1:
+            page = self.page_recency[self.store.page_of(key)]
+            page[key] = self.clock
+            page.move_to_end(key)
 
     def admit(self, key, victim=None, *, kind='unclassified'):
         if self.transfer_backend is not None:
             return self._admit_async(key, victim, kind)
+        if self.pages > 1:
+            raise RuntimeError('Paged slot pool requires the async transfer backend')
         if key not in self.store.weights:
             raise KeyError(key)
         if key in self.resident:
@@ -119,6 +173,7 @@ class ExpertCache:
             self.store.timing[kind+'_eviction_wait_ns'] += perf_counter_ns()-start
             self.tracker.evict(victim, dict(load_id=load_id, key=key, origin=kind))
             slot = self.resident.pop(victim)
+            self._mask(victim, False)
             self.recency.pop(victim, None)
             self.load_origin.pop(victim, None)
             self.evictions += 1
@@ -137,6 +192,7 @@ class ExpertCache:
         finally:
             self.store.timing_kind = 'unclassified'
         self.resident[key] = slot
+        self._mask(key, True)
         self.peak_occupancy = max(self.peak_occupancy, len(self.resident))
         self.load_origin[key] = 'unclassified'
         self.loads += 1
@@ -153,10 +209,11 @@ class ExpertCache:
             return self.resident[key]
         backend = self.transfer_backend
         old = None
-        if len(self.resident) == self.capacity:
-            if victim not in self.resident:
+        if self.full_for(key):
+            if victim not in self.resident or (
+                    self.pages > 1 and self.store.page_of(victim) != self.store.page_of(key)):
                 raise ValueError('Full cache needs the selected victim')
-            old = backend.lifecycle.resident[victim]
+            old = backend.lifecycle.resident_handle(victim)
             backend.make_reusable(old, speculative=kind == 'speculative')
             backend.evict(old, reap=False)
         attribution = Attribution('worker', self.attribution_generation, self.tracker.pass_id)
@@ -165,19 +222,30 @@ class ExpertCache:
         if old is not None:
             self.tracker.evict(victim, dict(load_id=load_id,key=key,origin=kind))
             self.resident.pop(victim);self.recency.pop(victim,None);self.load_origin.pop(victim,None)
+            if self.pages > 1: self.page_recency[self.store.page_of(victim)].pop(victim)
+            self._mask(victim, False)
             self.evictions += 1
         self.resident[key] = handle.slot
+        self._mask(key, True)
         self.load_origin[key] = kind
         self.loads += 1
         self.peak_occupancy = max(self.peak_occupancy,len(self.resident))
         self.tracker.loaded(key,load_id,kind)
         self.touch(key)
+        if self.pages > 1 and (sum(map(len, self.page_recency)) != len(self.resident)
+                or handle.slot // self.store.page_slots != self.store.page_of(key)):
+            raise RuntimeError('Paged slot accounting diverged')
         if xt.active(): xt.cache_snapshot(self, 'async.logical_mapping')
         return handle.slot
 
     def acquire_group(self, keys):
         if self.transfer_backend is None:
             self.store.synchronize()
+            return
+        if self.transfer_backend.fast_groups():
+            new = [key for key in sorted(keys) if key not in self.readers]
+            for key, pair in zip(new, self.transfer_backend.acquire_group(new)):
+                self.readers[key] = pair
             return
         for key in sorted(keys):
             if key in self.readers:
@@ -189,10 +257,14 @@ class ExpertCache:
         if self.transfer_backend is None:
             self.store.synchronize()
             return
+        if self.transfer_backend.fast_groups():
+            self.transfer_backend.release_group(list(self.readers.values()))
+            self.readers.clear()
+            return
         for handle,reader in list(self.readers.values()):
             self.transfer_backend.release(handle,reader)
         self.readers.clear()
-        self.transfer_backend.poll()
+        self.transfer_backend.poll(snapshot=False)
 
     def drain_transfers(self, *, cold=False):
         if self.transfer_backend is not None:
@@ -200,4 +272,7 @@ class ExpertCache:
             self.transfer_backend.drain('cold' if cold else 'warm')
             if cold:
                 self.resident.clear();self.recency.clear();self.load_origin.clear()
+                if self.pages > 1:
+                    for page in self.page_recency: page.clear()
+                if self.resident_mask is not None: self.resident_mask[:] = False
             self.attribution_generation += 1

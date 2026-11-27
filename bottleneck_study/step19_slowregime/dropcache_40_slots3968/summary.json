@@ -1,0 +1,89 @@
+{
+  "config": {
+    "protocol": "bottleneck-capacity-v1",
+    "group_fastpath": true,
+    "async_remap": true,
+    "eviction_rule": "enu",
+    "eviction_decay": 0.9,
+    "warm_sequence": false,
+    "page_slots": 992,
+    "pages": 4,
+    "slots": 3968,
+    "cache_bytes": 37446746112,
+    "modes": [
+      "demand"
+    ],
+    "token_lengths": [
+      96
+    ],
+    "repeats": [
+      1
+    ],
+    "prompt_counts": [
+      10
+    ],
+    "cache_state": "cold before each request",
+    "gamma": 2,
+    "seed": 2430,
+    "threads": 4,
+    "gpu_memory_utilization": 0.92,
+    "residency_file": "/home/ubuntu/cs2430-bottleneck5/residency/__init__.py",
+    "source_root": "/home/ubuntu/cs2430-bottleneck5",
+    "source_head": "600cea3c8d3c277ffcf010a18406b0fe00a2de5a",
+    "source_diff_sha256": "267f05c390cd6103be39af80f418657d1fbb9ede08627df0b64678359da9ec78",
+    "source_diff_stat": " residency/cache.py              |  85 ++++++++++++++++++++--\n residency/cuda_transfer.py      |  60 ++++++++++++++--\n residency/execution.py          |  29 ++++++--\n residency/load_tracking.py      |   9 ++-\n residency/scheduler.py          | 155 ++++++++++++++++++++++++++++++++++++++--\n residency/transfer_lifecycle.py | 112 +++++++++++++++++++++++++----\n residency/vllm_storage.py       |  23 ++++++\n 7 files changed, 439 insertions(+), 34 deletions(-)\n",
+    "script_sha256": "7ee46d97868972345a87359cb72337a43c4fe9ed323ea8faeb003b5cd4ad5414",
+    "artifacts": {},
+    "midterm_reference_prompts": 10,
+    "argv": [
+      "/home/ubuntu/cs2430-project/experiments/bottleneck_20261123T011513Z/step12_combined/capacity_experiment.py",
+      "--out",
+      "/home/ubuntu/cs2430-project/experiments/bottleneck_20261123T011513Z/step19_slowregime/dropcache_40_slots3968",
+      "--slots",
+      "3968",
+      "--page-slots",
+      "992",
+      "--gpu-memory-utilization",
+      "0.92",
+      "--eviction-rule",
+      "enu",
+      "--group-fastpath",
+      "--async-remap",
+      "--modes",
+      "demand",
+      "--tokens",
+      "96",
+      "--repeats",
+      "1",
+      "--prompts",
+      "10"
+    ]
+  },
+  "startup_seconds": 175.96814320600242,
+  "summary": {
+    "demand@96": {
+      "n": 10,
+      "median_latency_ms": 6579.8796695,
+      "mean_latency_ms": 6610.7350303,
+      "mean_ttft_ms": 2237.3168023,
+      "mean_ms_per_token_after_first": 46.03596376736842,
+      "mean_loads": 4519.3,
+      "mean_hits": 40090.9,
+      "mean_misses": 4519.3,
+      "mean_speculative_loads": 0,
+      "mean_h2d_GB": 42.6494656512,
+      "prompt_medians": {
+        "system_20261106_00": 6587.555618,
+        "system_20261106_01": 6113.867828,
+        "system_20261106_02": 6572.203721,
+        "system_20261106_03": 5965.355057,
+        "system_20261106_04": 7186.812355,
+        "system_20261106_05": 5839.716285,
+        "system_20261106_06": 6182.293526,
+        "system_20261106_07": 6728.195378,
+        "system_20261106_08": 7211.727358,
+        "system_20261106_09": 7719.623177
+      }
+    }
+  }
+}

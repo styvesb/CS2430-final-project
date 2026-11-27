@@ -1,0 +1,26 @@
+{
+ "residency": "/home/ubuntu/cs2430-bottleneck2/residency/__init__.py",
+ "pages": 2,
+ "page_slots": 992,
+ "slots": 1984,
+ "passes": 150,
+ "runtime_loads": 18090,
+ "simulated_loads": 21120,
+ "relative_difference": -0.1434659090909091,
+ "host_ms_per_pass": 55.13270027065826,
+ "final_page_occupancy": [
+  992,
+  992
+ ],
+ "lifecycle_counts": {
+  "reserved": 18090,
+  "submitted": 18090,
+  "completed": 18090,
+  "ready_hits": 115848,
+  "acquired": 115848,
+  "readers_completed": 115848,
+  "evicted": 16106,
+  "ordered_replacements": 14122
+ },
+ "invariants": "slot-in-page, unique slots, page occupancy <= page size: held on every pass"
+}

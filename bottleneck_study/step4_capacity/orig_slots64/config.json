@@ -1,0 +1,42 @@
+{
+  "protocol": "bottleneck-capacity-v1",
+  "slots": 64,
+  "cache_bytes": 603979776,
+  "modes": [
+    "demand"
+  ],
+  "token_lengths": [
+    24,
+    96
+  ],
+  "repeats": [
+    2,
+    1
+  ],
+  "prompt_counts": [
+    10,
+    5
+  ],
+  "cache_state": "cold before each request",
+  "gamma": 2,
+  "seed": 2430,
+  "threads": 4,
+  "gpu_memory_utilization": 0.5,
+  "residency_file": "/home/ubuntu/cs2430-project/residency/__init__.py",
+  "source_root": "/home/ubuntu/cs2430-project",
+  "source_head": "600cea3c8d3c277ffcf010a18406b0fe00a2de5a",
+  "source_diff_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "source_diff_stat": "",
+  "script_sha256": "885f01cb442683a432137c0ef3de0d04f112a4faae1fbf3e1a0185c442968c4f",
+  "artifacts": {},
+  "midterm_reference_prompts": 10,
+  "argv": [
+    "/home/ubuntu/cs2430-project/experiments/bottleneck_20261123T011513Z/step4_capacity/capacity_experiment.py",
+    "--out",
+    "/home/ubuntu/cs2430-project/experiments/bottleneck_20261123T011513Z/step4_capacity/orig_slots64",
+    "--slots",
+    "64",
+    "--modes",
+    "demand"
+  ]
+}

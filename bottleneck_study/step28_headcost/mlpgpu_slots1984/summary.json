@@ -1,0 +1,183 @@
+{
+  "config": {
+    "protocol": "bottleneck-capacity-v1",
+    "next_head_gpu": true,
+    "mlp_head_gpu": true,
+    "prompt_source": null,
+    "group_fastpath": true,
+    "async_remap": true,
+    "eviction_rule": "enu_next",
+    "eviction_decay": 0.9,
+    "warm_sequence": false,
+    "page_slots": 992,
+    "pages": 2,
+    "slots": 1984,
+    "cache_bytes": 18723373056,
+    "modes": [
+      "demand",
+      "new_mlp",
+      "new_mlp:16:0.85:1::200",
+      "dual:16:0.85:1::200"
+    ],
+    "token_lengths": [
+      96
+    ],
+    "repeats": [
+      1
+    ],
+    "prompt_counts": [
+      10
+    ],
+    "cache_state": "cold before each request",
+    "gamma": 2,
+    "relaxed_speculation_check": false,
+    "linklog_prompts": 0,
+    "plan_fast": true,
+    "lookahead": null,
+    "seed": 2430,
+    "threads": 4,
+    "gpu_memory_utilization": 0.9,
+    "residency_file": "/home/ubuntu/cs2430-bottleneck6/residency/__init__.py",
+    "source_root": "/home/ubuntu/cs2430-bottleneck6",
+    "source_head": "600cea3c8d3c277ffcf010a18406b0fe00a2de5a",
+    "source_diff_sha256": "3a4571e622a1d03d870988ef20e8a12c7010dd979e59e3e5574827e395e365db",
+    "source_diff_stat": " residency/cache.py              |  85 ++++++++++-\n residency/cuda_transfer.py      |  60 +++++++-\n residency/execution.py          |  29 +++-\n residency/load_tracking.py      |   9 +-\n residency/scheduler.py          | 309 ++++++++++++++++++++++++++++++++++++++--\n residency/transfer_lifecycle.py | 112 +++++++++++++--\n residency/vllm_storage.py       |  23 +++\n 7 files changed, 590 insertions(+), 37 deletions(-)\n",
+    "script_sha256": "9475c2590666f3d1c90540125d5e7329d7f4ae84a9eef52b19273f737fcf7642",
+    "artifacts": {
+      "new_mlp": {
+        "path": "/home/ubuntu/cs2430-bottleneck6/experiments/vpr_prediction_scaling_20261106_v2/1463/mlp_best.npz",
+        "sha256": "c4cb9d4de943e0bd442161db398bfbcbcd7ee6e2b1417ba39faed8a260e35a25"
+      },
+      "next_ridge": {
+        "path": "/home/ubuntu/cs2430-project/experiments/bottleneck_20261123T011513Z/step14_next_pass/next_pass_head.npz",
+        "sha256": "8c86e28fb2ea3d24c1f16cd175116f328822416c5c9f4cb2a4042c9af0414a27"
+      }
+    },
+    "midterm_reference_prompts": 10,
+    "argv": [
+      "/home/ubuntu/cs2430-project/experiments/bottleneck_20261123T011513Z/step28_headcost/capacity_experiment.py",
+      "--out",
+      "/home/ubuntu/cs2430-project/experiments/bottleneck_20261123T011513Z/step28_headcost/mlpgpu_slots1984",
+      "--slots",
+      "1984",
+      "--page-slots",
+      "992",
+      "--gpu-memory-utilization",
+      "0.9",
+      "--eviction-rule",
+      "enu_next",
+      "--group-fastpath",
+      "--async-remap",
+      "--plan-fast",
+      "--next-head-gpu",
+      "--mlp-head-gpu",
+      "--tokens",
+      "96",
+      "--repeats",
+      "1",
+      "--prompts",
+      "10",
+      "--modes",
+      "demand,new_mlp,new_mlp:16:0.85:1::200,dual:16:0.85:1::200"
+    ]
+  },
+  "startup_seconds": 175.84226115900674,
+  "summary": {
+    "demand@96": {
+      "n": 10,
+      "median_latency_ms": 10097.899997,
+      "mean_latency_ms": 10379.8199283,
+      "mean_ttft_ms": 2236.9797761,
+      "mean_ms_per_token_after_first": 85.71408713578947,
+      "mean_loads": 11256.8,
+      "mean_hits": 33353.4,
+      "mean_misses": 11256.8,
+      "mean_speculative_loads": 0,
+      "mean_h2d_GB": 106.23249285119999,
+      "prompt_medians": {
+        "system_20261106_00": 11608.314236,
+        "system_20261106_01": 9974.808704,
+        "system_20261106_02": 9444.750978,
+        "system_20261106_03": 9436.199611,
+        "system_20261106_04": 11768.463274,
+        "system_20261106_05": 9072.085885,
+        "system_20261106_06": 10450.093838,
+        "system_20261106_07": 9585.853288,
+        "system_20261106_08": 10220.99129,
+        "system_20261106_09": 12236.638179
+      }
+    },
+    "new_mlp@96": {
+      "n": 10,
+      "median_latency_ms": 10076.49993,
+      "mean_latency_ms": 10472.7973024,
+      "mean_ttft_ms": 2237.0604911,
+      "mean_ms_per_token_after_first": 86.69194669684211,
+      "mean_loads": 12229.2,
+      "mean_hits": 34993.8,
+      "mean_misses": 9616.4,
+      "mean_speculative_loads": 2612.8,
+      "mean_h2d_GB": 115.40921057279999,
+      "prompt_medians": {
+        "system_20261106_00": 11457.959239,
+        "system_20261106_01": 9862.397617,
+        "system_20261106_02": 9480.013469,
+        "system_20261106_03": 9448.716485,
+        "system_20261106_04": 12105.035039,
+        "system_20261106_05": 9322.360133,
+        "system_20261106_06": 10601.966278,
+        "system_20261106_07": 9670.755711,
+        "system_20261106_08": 10290.602243,
+        "system_20261106_09": 12488.16681
+      }
+    },
+    "new_mlp:16:0.85:1::200@96": {
+      "n": 10,
+      "median_latency_ms": 9986.2138705,
+      "mean_latency_ms": 10235.6095285,
+      "mean_ttft_ms": 2237.1729497,
+      "mean_ms_per_token_after_first": 84.19405060947369,
+      "mean_loads": 11376.8,
+      "mean_hits": 33757.7,
+      "mean_misses": 10852.5,
+      "mean_speculative_loads": 524.3,
+      "mean_h2d_GB": 107.3649549312,
+      "prompt_medians": {
+        "system_20261106_00": 11201.359968,
+        "system_20261106_01": 9766.788813,
+        "system_20261106_02": 9391.504749,
+        "system_20261106_03": 9309.769858,
+        "system_20261106_04": 11585.800941,
+        "system_20261106_05": 9050.560302,
+        "system_20261106_06": 10232.187024,
+        "system_20261106_07": 9551.555549,
+        "system_20261106_08": 10205.638928,
+        "system_20261106_09": 12060.929153
+      }
+    },
+    "dual:16:0.85:1::200@96": {
+      "n": 10,
+      "median_latency_ms": 9761.300482,
+      "mean_latency_ms": 10037.164505,
+      "mean_ttft_ms": 2237.1050793,
+      "mean_ms_per_token_after_first": 82.10586834526316,
+      "mean_loads": 10871.2,
+      "mean_hits": 34179.7,
+      "mean_misses": 10430.5,
+      "mean_speculative_loads": 440.7,
+      "mean_h2d_GB": 102.5935147008,
+      "prompt_medians": {
+        "system_20261106_00": 10894.297715,
+        "system_20261106_01": 9472.317283,
+        "system_20261106_02": 9149.67373,
+        "system_20261106_03": 9098.139042,
+        "system_20261106_04": 11420.286972,
+        "system_20261106_05": 8933.332986,
+        "system_20261106_06": 10023.168578,
+        "system_20261106_07": 9499.432386,
+        "system_20261106_08": 10023.445837,
+        "system_20261106_09": 11857.550521
+      }
+    }
+  }
+}

@@ -1,0 +1,167 @@
+{
+  "config": {
+    "protocol": "bottleneck-capacity-v1",
+    "prompt_source": {
+      "file": "prompts/workload_v2.jsonl",
+      "sha256": "0cbf9ddf1fc58ea3dcb3de70aa7138d97fb5b65087ec86167fb4be897820bf2c",
+      "split": "test",
+      "max_chars": 900,
+      "pool": 71,
+      "ids": [
+        "alpaca_000270",
+        "alpaca_020454",
+        "alpaca_030316",
+        "alpaca_046519",
+        "arc_000414",
+        "arc_001068",
+        "custom_multi_italian_05",
+        "custom_related_sorting_02",
+        "gsm8k_000933",
+        "gsm8k_004173",
+        "gsm8k_006025",
+        "mbpp_000069"
+      ]
+    },
+    "group_fastpath": false,
+    "async_remap": false,
+    "eviction_rule": "lru",
+    "eviction_decay": null,
+    "warm_sequence": false,
+    "page_slots": 0,
+    "pages": 1,
+    "slots": 768,
+    "cache_bytes": 7247757312,
+    "modes": [
+      "demand",
+      "new_mlp",
+      "oracle"
+    ],
+    "token_lengths": [
+      96
+    ],
+    "repeats": [
+      1
+    ],
+    "prompt_counts": [
+      12
+    ],
+    "cache_state": "cold before each request",
+    "gamma": 2,
+    "seed": 2430,
+    "threads": 4,
+    "gpu_memory_utilization": 0.5,
+    "residency_file": "/home/ubuntu/cs2430-bottleneck3/residency/__init__.py",
+    "source_root": "/home/ubuntu/cs2430-bottleneck3",
+    "source_head": "600cea3c8d3c277ffcf010a18406b0fe00a2de5a",
+    "source_diff_sha256": "a48f30bdec09ce01dfe5fdc4c5a5f0f3713f855a2704d87b046468aebe979e1d",
+    "source_diff_stat": " residency/cache.py              |  85 ++++++++++++++++++++++++++++--\n residency/cuda_transfer.py      |  50 ++++++++++++++++--\n residency/execution.py          |  29 +++++++++--\n residency/load_tracking.py      |   9 +++-\n residency/scheduler.py          | 107 ++++++++++++++++++++++++++++++++++++--\n residency/transfer_lifecycle.py | 112 +++++++++++++++++++++++++++++++++++-----\n 6 files changed, 359 insertions(+), 33 deletions(-)\n",
+    "script_sha256": "2227c2cf42550c4134addccec07b958bfb4549f01cdedccbe596390fb78c5252",
+    "artifacts": {
+      "new_mlp": {
+        "path": "/home/ubuntu/cs2430-bottleneck3/experiments/vpr_prediction_scaling_20261106_v2/1463/mlp_best.npz",
+        "sha256": "c4cb9d4de943e0bd442161db398bfbcbcd7ee6e2b1417ba39faed8a260e35a25"
+      }
+    },
+    "midterm_reference_prompts": 10,
+    "argv": [
+      "/home/ubuntu/cs2430-project/experiments/bottleneck_20261123T011513Z/step13_heldout/capacity_experiment.py",
+      "--out",
+      "/home/ubuntu/cs2430-project/experiments/bottleneck_20261123T011513Z/step13_heldout/base_slots768",
+      "--prompt-file",
+      "prompts/workload_v2.jsonl",
+      "--prompt-split",
+      "test",
+      "--modes",
+      "demand,new_mlp,oracle",
+      "--tokens",
+      "96",
+      "--repeats",
+      "1",
+      "--prompts",
+      "12",
+      "--slots",
+      "768"
+    ]
+  },
+  "startup_seconds": 176.8675331179984,
+  "summary": {
+    "demand@96": {
+      "n": 12,
+      "median_latency_ms": 27041.19533,
+      "mean_latency_ms": 27348.5815905,
+      "mean_ttft_ms": 2111.9356048333334,
+      "mean_ms_per_token_after_first": 265.64888241666665,
+      "mean_loads": 32481.666666666668,
+      "mean_hits": 10374.5,
+      "mean_misses": 32481.666666666668,
+      "mean_speculative_loads": 0,
+      "mean_h2d_GB": 306.53546496,
+      "prompt_medians": {
+        "alpaca_000270": 11863.977441,
+        "alpaca_020454": 24714.357365,
+        "alpaca_030316": 26796.889718,
+        "alpaca_046519": 30308.94582,
+        "arc_000414": 26139.759839,
+        "arc_001068": 27285.500942,
+        "custom_multi_italian_05": 33193.774616,
+        "custom_related_sorting_02": 28544.292672,
+        "gsm8k_000933": 30043.280681,
+        "gsm8k_004173": 25734.873133,
+        "gsm8k_006025": 36914.691271,
+        "mbpp_000069": 26642.635588
+      }
+    },
+    "new_mlp@96": {
+      "n": 12,
+      "median_latency_ms": 25007.297121,
+      "mean_latency_ms": 24689.40629241667,
+      "mean_ttft_ms": 2111.527014333333,
+      "mean_ms_per_token_after_first": 237.66186265438597,
+      "mean_loads": 30476.833333333332,
+      "mean_hits": 19559.916666666668,
+      "mean_misses": 23296.25,
+      "mean_speculative_loads": 7180.583333333333,
+      "mean_h2d_GB": 287.61548390400003,
+      "prompt_medians": {
+        "alpaca_000270": 11671.28186,
+        "alpaca_020454": 23262.289627,
+        "alpaca_030316": 24652.935101,
+        "alpaca_046519": 25496.427421,
+        "arc_000414": 24422.468741,
+        "arc_001068": 25511.309039,
+        "custom_multi_italian_05": 33606.911286,
+        "custom_related_sorting_02": 26077.480982,
+        "gsm8k_000933": 25361.659141,
+        "gsm8k_004173": 22369.607709,
+        "gsm8k_006025": 31752.293417,
+        "mbpp_000069": 22088.211185
+      }
+    },
+    "oracle@96": {
+      "n": 12,
+      "median_latency_ms": 23186.652911,
+      "mean_latency_ms": 22651.41234816667,
+      "mean_ttft_ms": 2110.54206525,
+      "mean_ms_per_token_after_first": 216.2196657385965,
+      "mean_loads": 27414.25,
+      "mean_hits": 22298.916666666668,
+      "mean_misses": 20557.25,
+      "mean_speculative_loads": 6857,
+      "mean_h2d_GB": 258.713321472,
+      "prompt_medians": {
+        "alpaca_000270": 10498.154411,
+        "alpaca_020454": 21533.57401,
+        "alpaca_030316": 23028.743759,
+        "alpaca_046519": 24250.087027,
+        "arc_000414": 22432.140901,
+        "arc_001068": 23344.562063,
+        "custom_multi_italian_05": 27147.532802,
+        "custom_related_sorting_02": 23612.52282,
+        "gsm8k_000933": 24071.22502,
+        "gsm8k_004173": 21326.640696,
+        "gsm8k_006025": 29710.902142,
+        "mbpp_000069": 20860.862527
+      }
+    }
+  }
+}

@@ -4,6 +4,8 @@ from copy import deepcopy
 
 
 class LoadTracker:
+    RESIDENT_SNAPSHOT_LIMIT = 256
+
     def __init__(self, event_limit=128):
         self.next_id = 0
         self.pass_id = 0
@@ -81,9 +83,12 @@ class LoadTracker:
     def end_pass(self, aborted=False):
         if self.pass_active:
             self.counts['aborted_passes' if aborted else 'completed_passes'] += 1
+            # Diagnostic snapshot only. Copying every resident on every pass
+            # grows with cache size, so large caches record the count instead.
+            detailed = len(self.active) <= self.RESIDENT_SNAPSHOT_LIMIT
             self.events.append(dict(event='pass_completion', pass_id=self.pass_id,
-                                    aborted=aborted,
-                                    residents=deepcopy(list(self.active.values()))))
+                                    aborted=aborted, resident_count=len(self.active),
+                                    residents=deepcopy(list(self.active.values())) if detailed else []))
         self.pass_active = False
         self.last_eviction.clear()
         self.speculative_seen.clear()

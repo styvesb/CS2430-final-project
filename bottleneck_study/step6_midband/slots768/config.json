@@ -1,0 +1,67 @@
+{
+  "protocol": "bottleneck-capacity-v1",
+  "page_slots": 0,
+  "pages": 1,
+  "slots": 768,
+  "cache_bytes": 7247757312,
+  "modes": [
+    "demand",
+    "old_ridge",
+    "new_ridge",
+    "new_mlp",
+    "oracle"
+  ],
+  "token_lengths": [
+    24,
+    96
+  ],
+  "repeats": [
+    1,
+    1
+  ],
+  "prompt_counts": [
+    10,
+    10
+  ],
+  "cache_state": "cold before each request",
+  "gamma": 2,
+  "seed": 2430,
+  "threads": 4,
+  "gpu_memory_utilization": 0.5,
+  "residency_file": "/home/ubuntu/cs2430-bottleneck/residency/__init__.py",
+  "source_root": "/home/ubuntu/cs2430-bottleneck",
+  "source_head": "600cea3c8d3c277ffcf010a18406b0fe00a2de5a",
+  "source_diff_sha256": "bf105452e50e6248c9d01bc827387aff82912fda773b3ccba406bc79a544b726",
+  "source_diff_stat": " residency/cache.py              | 56 ++++++++++++++++++++++++++++++---\n residency/cuda_transfer.py      |  8 +++--\n residency/execution.py          | 18 ++++++++---\n residency/load_tracking.py      |  9 ++++--\n residency/scheduler.py          | 32 ++++++++++++++++---\n residency/transfer_lifecycle.py | 69 +++++++++++++++++++++++++++++++++--------\n 6 files changed, 161 insertions(+), 31 deletions(-)\n",
+  "script_sha256": "519318a0f0cf6eec4641710307578921c3272c6376a0445d35ce6e22f302df5d",
+  "artifacts": {
+    "old_ridge": {
+      "path": "/home/ubuntu/cs2430-bottleneck/experiments/residency_ridge_alpha10000_v1/draft_ridge.npz",
+      "sha256": "3460810461d1735699587dd99794a2c5b16abbae7550c4beaf3a04bce955d2c4"
+    },
+    "new_ridge": {
+      "path": "/home/ubuntu/cs2430-bottleneck/experiments/vpr_prediction_scaling_20261106_v2/1463/ridge_best.npz",
+      "sha256": "bfd1ce7527a16ca9346a9e14c709c6d2f32363cc7a0fb69808a678083bff2e8e"
+    },
+    "new_mlp": {
+      "path": "/home/ubuntu/cs2430-bottleneck/experiments/vpr_prediction_scaling_20261106_v2/1463/mlp_best.npz",
+      "sha256": "c4cb9d4de943e0bd442161db398bfbcbcd7ee6e2b1417ba39faed8a260e35a25"
+    }
+  },
+  "midterm_reference_prompts": 10,
+  "argv": [
+    "/home/ubuntu/cs2430-project/experiments/bottleneck_20261123T011513Z/step5_paged/capacity_experiment.py",
+    "--out",
+    "/home/ubuntu/cs2430-project/experiments/bottleneck_20261123T011513Z/step6_midband/slots768",
+    "--slots",
+    "768",
+    "--modes",
+    "demand,old_ridge,new_ridge,new_mlp,oracle",
+    "--tokens",
+    "24,96",
+    "--repeats",
+    "1,1",
+    "--prompts",
+    "10,10"
+  ]
+}

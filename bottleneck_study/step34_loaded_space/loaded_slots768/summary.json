@@ -1,0 +1,148 @@
+{
+  "config": {
+    "protocol": "bottleneck-capacity-v1",
+    "next_head_gpu": false,
+    "mlp_head_gpu": false,
+    "prompt_source": null,
+    "group_fastpath": false,
+    "async_remap": false,
+    "eviction_rule": "lru",
+    "eviction_decay": null,
+    "warm_sequence": false,
+    "page_slots": 0,
+    "pages": 1,
+    "slots": 768,
+    "cache_bytes": 7247757312,
+    "modes": [
+      "demand",
+      "new_mlp",
+      "oracle"
+    ],
+    "token_lengths": [
+      96
+    ],
+    "repeats": [
+      1
+    ],
+    "prompt_counts": [
+      10
+    ],
+    "cache_state": "cold before each request",
+    "gamma": 2,
+    "relaxed_speculation_check": false,
+    "linklog_prompts": 0,
+    "timeline_prompts": 10,
+    "plan_fast": false,
+    "lookahead": null,
+    "seed": 2430,
+    "threads": 4,
+    "gpu_memory_utilization": 0.5,
+    "residency_file": "/home/ubuntu/cs2430-bottleneck6/residency/__init__.py",
+    "source_root": "/home/ubuntu/cs2430-bottleneck6",
+    "source_head": "600cea3c8d3c277ffcf010a18406b0fe00a2de5a",
+    "source_diff_sha256": "3a4571e622a1d03d870988ef20e8a12c7010dd979e59e3e5574827e395e365db",
+    "source_diff_stat": " residency/cache.py              |  85 ++++++++++-\n residency/cuda_transfer.py      |  60 +++++++-\n residency/execution.py          |  29 +++-\n residency/load_tracking.py      |   9 +-\n residency/scheduler.py          | 309 ++++++++++++++++++++++++++++++++++++++--\n residency/transfer_lifecycle.py | 112 +++++++++++++--\n residency/vllm_storage.py       |  23 +++\n 7 files changed, 590 insertions(+), 37 deletions(-)\n",
+    "script_sha256": "2f4688696a161cd12360c0a4e0f67708cdb747e345bad6b900f6b89345b0211b",
+    "artifacts": {
+      "new_mlp": {
+        "path": "/home/ubuntu/cs2430-bottleneck6/experiments/vpr_prediction_scaling_20261106_v2/1463/mlp_best.npz",
+        "sha256": "c4cb9d4de943e0bd442161db398bfbcbcd7ee6e2b1417ba39faed8a260e35a25"
+      }
+    },
+    "midterm_reference_prompts": 10,
+    "argv": [
+      "/home/ubuntu/cs2430-project/experiments/bottleneck_20261123T011513Z/step34_loaded_space/capacity_experiment.py",
+      "--out",
+      "/home/ubuntu/cs2430-project/experiments/bottleneck_20261123T011513Z/step34_loaded_space/loaded_slots768",
+      "--slots",
+      "768",
+      "--eviction-rule",
+      "lru",
+      "--tokens",
+      "96",
+      "--repeats",
+      "1",
+      "--prompts",
+      "10",
+      "--timeline",
+      "10",
+      "--modes",
+      "demand,new_mlp,oracle"
+    ]
+  },
+  "startup_seconds": 174.51840335599263,
+  "summary": {
+    "demand@96": {
+      "n": 10,
+      "median_latency_ms": 30021.904711,
+      "mean_latency_ms": 30072.993469099998,
+      "mean_ttft_ms": 2281.7678577,
+      "mean_ms_per_token_after_first": 292.5391980231579,
+      "mean_loads": 36177,
+      "mean_hits": 8433.2,
+      "mean_misses": 36177,
+      "mean_speculative_loads": 0,
+      "mean_h2d_GB": 341.409005568,
+      "prompt_medians": {
+        "system_20261106_00": 32224.229774,
+        "system_20261106_01": 31473.759488,
+        "system_20261106_02": 27887.718356,
+        "system_20261106_03": 28907.510151,
+        "system_20261106_04": 30082.300407,
+        "system_20261106_05": 28625.587893,
+        "system_20261106_06": 27758.596852,
+        "system_20261106_07": 29961.509015,
+        "system_20261106_08": 32938.575864,
+        "system_20261106_09": 30870.146891
+      }
+    },
+    "new_mlp@96": {
+      "n": 10,
+      "median_latency_ms": 27357.464169500003,
+      "mean_latency_ms": 27890.3307714,
+      "mean_ttft_ms": 2281.4390049,
+      "mean_ms_per_token_after_first": 269.56726093157897,
+      "mean_loads": 35091.1,
+      "mean_hits": 18015.7,
+      "mean_misses": 26594.5,
+      "mean_speculative_loads": 8496.6,
+      "mean_h2d_GB": 331.1611674624,
+      "prompt_medians": {
+        "system_20261106_00": 27534.022043,
+        "system_20261106_01": 25716.500159,
+        "system_20261106_02": 27180.906296,
+        "system_20261106_03": 25610.370803,
+        "system_20261106_04": 30499.840996,
+        "system_20261106_05": 26820.57616,
+        "system_20261106_06": 25129.635046,
+        "system_20261106_07": 28552.211769,
+        "system_20261106_08": 30136.876132,
+        "system_20261106_09": 31722.36831
+      }
+    },
+    "oracle@96": {
+      "n": 10,
+      "median_latency_ms": 24563.23541,
+      "mean_latency_ms": 24447.9912464,
+      "mean_ttft_ms": 2281.5598656,
+      "mean_ms_per_token_after_first": 233.33083688105262,
+      "mean_loads": 29999.1,
+      "mean_hits": 22223.4,
+      "mean_misses": 22386.8,
+      "mean_speculative_loads": 7612.3,
+      "mean_h2d_GB": 283.1070265344,
+      "prompt_medians": {
+        "system_20261106_00": 25562.114686,
+        "system_20261106_01": 24423.325092,
+        "system_20261106_02": 23663.29853,
+        "system_20261106_03": 23343.468312,
+        "system_20261106_04": 24944.052467,
+        "system_20261106_05": 22784.710564,
+        "system_20261106_06": 22450.925641,
+        "system_20261106_07": 24703.145728,
+        "system_20261106_08": 26653.530998,
+        "system_20261106_09": 25951.340446
+      }
+    }
+  }
+}

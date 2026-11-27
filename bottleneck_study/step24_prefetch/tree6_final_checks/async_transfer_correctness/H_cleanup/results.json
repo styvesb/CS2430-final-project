@@ -1,0 +1,79 @@
+{
+  "case": "H_cleanup",
+  "torch": "2.13.0+cu130",
+  "gpu": "NVIDIA L40S",
+  "errors": [],
+  "passed": true,
+  "result": {
+    "passed": true,
+    "epochs": 3,
+    "source_ownership": true,
+    "cold_warm_abort_mode_close": true,
+    "no_tensor_leak": true,
+    "diagnostics": [
+      {
+        "counts": {
+          "reserved": 3,
+          "submitted": 3,
+          "completed": 3,
+          "ready_hits": 2,
+          "evicted": 3,
+          "acquired": 1,
+          "readers_completed": 1
+        },
+        "pending": 0,
+        "unsubmitted": 0,
+        "occupied": 0,
+        "readers": 0,
+        "states": [
+          "EMPTY"
+        ],
+        "closed": true,
+        "retained_predecessors": 0,
+        "metadata_records": 0
+      },
+      {
+        "counts": {
+          "reserved": 3,
+          "submitted": 3,
+          "completed": 3,
+          "ready_hits": 2,
+          "evicted": 3,
+          "acquired": 1,
+          "readers_completed": 1
+        },
+        "pending": 0,
+        "unsubmitted": 0,
+        "occupied": 0,
+        "readers": 0,
+        "states": [
+          "EMPTY"
+        ],
+        "closed": true,
+        "retained_predecessors": 0,
+        "metadata_records": 0
+      },
+      {
+        "counts": {
+          "reserved": 3,
+          "submitted": 3,
+          "completed": 3,
+          "ready_hits": 2,
+          "evicted": 3,
+          "acquired": 1,
+          "readers_completed": 1
+        },
+        "pending": 0,
+        "unsubmitted": 0,
+        "occupied": 0,
+        "readers": 0,
+        "states": [
+          "EMPTY"
+        ],
+        "closed": true,
+        "retained_predecessors": 0,
+        "metadata_records": 0
+      }
+    ]
+  }
+}

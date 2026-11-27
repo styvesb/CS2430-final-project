@@ -1,0 +1,419 @@
+<meta name="dash-one-writer">
+<meta name="dash-form" content="freeform">
+<style>
+/* Layout: one reading column of sections; each section is one idea, a finding as its heading, then its graphs. */
+.vp{max-width:1080px;margin:0 auto;display:flex;flex-direction:column;gap:44px;font-family:var(--font-anthropic-sans);color:var(--color-fg);font-size:var(--cds-font-size-body);line-height:1.5}
+.vp-head{display:flex;flex-direction:column;gap:12px}
+.vp-title{font-family:var(--font-anthropic-serif);font-weight:400;font-size:var(--cds-font-size-title);margin:0;text-wrap:balance}
+.vp-lead{font-size:1.12em;max-width:70ch;margin:0}
+.vp-scope{color:var(--color-fg-muted);font-size:var(--cds-font-size-caption);margin:0;max-width:86ch}
+.vp-sec{display:flex;flex-direction:column;gap:22px;border-top:1px solid var(--color-border-line);padding-top:22px}
+.vp-h2{font-size:var(--cds-font-size-heading);font-weight:var(--cds-font-weight-medium);margin:0;text-wrap:balance;max-width:40ch}
+.vp-p{margin:0;max-width:74ch}
+.vp-fig{display:flex;flex-direction:column;gap:8px;min-width:0}
+.vp-h3{font-size:1em;font-weight:var(--cds-font-weight-medium);margin:0;text-wrap:balance}
+.vp-cap{color:var(--color-fg-muted);font-size:var(--cds-font-size-caption);margin:0;max-width:86ch}
+.vp-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr));gap:30px 34px}
+.vp-chart{position:relative;min-height:250px;min-width:0}
+.vp-chart-msg{color:var(--color-fg-muted);font-size:var(--cds-font-size-caption);padding:40px 0}
+.vp-legend{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:var(--cds-font-size-caption);color:var(--cds-text-secondary);margin-bottom:4px}
+.vp-key{display:inline-flex;align-items:center;gap:6px}
+.vp-swatch{display:inline-block;width:18px;height:0;border-top:2px solid;flex:none}
+.vp-swatch-box{display:inline-block;width:10px;height:10px;border-radius:2px;flex:none}
+.vp-tip{position:absolute;pointer-events:none;z-index:2;background:var(--cds-surface-popover);border:1px solid var(--cds-border);box-shadow:var(--cds-shadow-popover);border-radius:var(--cds-radius);padding:8px 10px;font-size:var(--cds-font-size-caption);line-height:1.4;max-width:260px;font-variant-numeric:tabular-nums}
+.vp-tip-h{font-weight:var(--cds-font-weight-medium);color:var(--color-fg)}
+.vp-tip-l{color:var(--cds-text-secondary)}
+.vp-svg{display:block;overflow:visible}
+.vp-svg .vp-tick{fill:var(--cds-text-secondary);font-size:11px;font-family:var(--font-anthropic-sans)}
+.vp-svg .vp-axt{fill:var(--color-fg);font-size:12.5px;font-family:var(--font-anthropic-sans)}
+.vp-svg .vp-axs{fill:var(--cds-text-secondary);font-size:11.5px;font-family:var(--font-anthropic-sans)}
+.vp-svg .vp-val{fill:var(--color-fg);font-size:11px;font-family:var(--font-anthropic-sans);font-variant-numeric:tabular-nums}
+.vp-scroll{overflow-x:auto}
+.vp-table{border-collapse:collapse;width:100%;min-width:560px;font-variant-numeric:tabular-nums;font-size:var(--cds-font-size-caption)}
+.vp-table .vp-th{text-align:left;font-weight:var(--cds-font-weight-medium);color:var(--cds-text-secondary);padding:6px 12px 6px 0;border-bottom:1px solid var(--color-border-line);vertical-align:bottom}
+.vp-table .vp-td{padding:7px 12px 7px 0;border-bottom:1px solid var(--color-border-line);vertical-align:middle}
+.vp-table .vp-num{text-align:right;white-space:nowrap}
+.vp-table .vp-lab{min-width:150px}
+.vp-table.vp-compact{min-width:0}
+.vp-table.vp-compact .vp-lab{min-width:0}
+.vp-table.vp-compact .vp-barcell{min-width:120px}
+.vp-barcell{display:flex;align-items:center;gap:8px;min-width:170px}
+.vp-bar{height:12px;border-radius:0 3px 3px 0;flex:none}
+.vp-good{color:var(--color-ok)}
+.vp-bad{color:var(--color-bad)}
+.vp-stack{display:flex;flex-direction:column;gap:10px}
+.vp-stack-row{display:grid;grid-template-columns:minmax(120px,230px) minmax(0,1fr);gap:4px 14px;align-items:center}
+.vp-stack-lab{font-size:var(--cds-font-size-caption)}
+.vp-stack-bar{display:flex;gap:2px;height:16px;align-items:stretch}
+.vp-stack-seg{border-radius:2px;min-width:1px}
+.vp-stack-note{grid-column:2;font-size:var(--cds-font-size-caption);color:var(--cds-text-secondary);font-variant-numeric:tabular-nums}
+.vp-defs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:14px 30px;margin:0}
+.vp-def{display:flex;flex-direction:column;gap:2px}
+.vp-dt{font-weight:var(--cds-font-weight-medium)}
+.vp-dd{margin:0;color:var(--cds-text-secondary);font-size:var(--cds-font-size-caption)}
+.vp-methods{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,430px),1fr));gap:22px 34px;margin:0}
+.vp-method{display:flex;flex-direction:column;gap:4px;min-width:0}
+.vp-tag{font-weight:400;color:var(--cds-text-secondary);font-size:var(--cds-font-size-caption);margin-left:6px}
+.vp-md{margin:0;display:flex;flex-direction:column;gap:6px}
+.vp-mp{margin:0;max-width:70ch}
+.vp-facts{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:minmax(84px,max-content) minmax(0,1fr);gap:4px 12px;font-size:var(--cds-font-size-caption)}
+.vp-fact{display:contents}
+.vp-fk{color:var(--cds-text-secondary)}
+.vp-group{margin-top:6px;padding-bottom:4px;border-bottom:1px solid var(--color-border-line)}
+.vp-notes{font-size:var(--cds-font-size-caption);color:var(--cds-text-secondary);max-width:90ch}
+.vp-notes-sum{cursor:pointer;color:var(--color-fg)}
+.vp-list{margin:8px 0 0;padding-left:18px;display:flex;flex-direction:column;gap:5px}
+@media (max-width:520px){.vp-stack-row{grid-template-columns:1fr}.vp-stack-note{grid-column:1}}
+</style>
+
+<div class="vp">
+  <header class="vp-head" id="top">
+    <h1 class="vp-title">Original runtime: MLP head against no head</h1>
+    <p class="vp-lead">On the original runtime, prefetching with the MLP head takes a 96-token request from <b data-draw="num" data-source="results" data-field="latency_s" data-where="key=orig.no-head.512" data-fmt="s1">—</b> to <b data-draw="num" data-source="results" data-field="latency_s" data-where="key=orig.mlp-head.512" data-fmt="s1">—</b> with 512 cache slots, <b data-draw="num" data-source="results" data-field="ratio" data-where="key=orig.mlp-head.512" data-fmt="r2">—</b> of the no-head latency. With 2,976 slots it is slower, at <b data-draw="num" data-source="results" data-field="ratio" data-where="key=orig.mlp-head.2976" data-fmt="r2">—</b>.</p>
+    <p class="vp-scope">Qwen3-30B-A3B target (48 MoE layers, 128 experts each, 9.44 MB per expert), EAGLE-3 draft with two draft tokens per pass, vLLM 0.32.0 fork, one L40S on PCIe Gen4 x8. Ten benchmark prompts, 96 output tokens, cache emptied before each request, one repetition. Every request reproduced its reference tokens. Measured on 24 November 2026.</p>
+  </header>
+
+  <section class="vp-sec" id="methods">
+    <h2 class="vp-h2">The two configurations</h2>
+    <p class="vp-p">Both use the runtime as the team built it. Nothing from the later bottleneck study is switched on: no new eviction rule, no host-path fixes, no pacing of prefetch.</p>
+    <dl class="vp-methods">
+      <div class="vp-method"><dt class="vp-dt">No head <span class="vp-tag">reference</span></dt><dd class="vp-md"><p class="vp-mp">The original runtime without any prediction.</p><ul class="vp-facts"><li class="vp-fact"><span class="vp-fk">Eviction</span><span class="vp-fv">LRU: when the cache is full, the expert used least recently is evicted.</span></li><li class="vp-fact"><span class="vp-fk">Loading</span><span class="vp-fv">On demand: an expert is copied only when a layer finds it missing, and the layer waits for every copy.</span></li></ul></dd></div>
+      <div class="vp-method"><dt class="vp-dt">MLP head <span class="vp-tag">default prefetch</span></dt><dd class="vp-md"><p class="vp-mp">The team's MLP head scores every expert from the draft's hidden states before each verification pass, and the default policy prefetches from those scores.</p><ul class="vp-facts"><li class="vp-fact"><span class="vp-fk">Head</span><span class="vp-fv">4,096 inputs, 256 hidden units, 6,144 outputs; trained on 1,463 requests; scored on the CPU.</span></li><li class="vp-fact"><span class="vp-fk">Selection</span><span class="vp-fv">The 8 experts with the highest score in each layer.</span></li><li class="vp-fact"><span class="vp-fk">Timing</span><span class="vp-fv">Before each layer runs, the selected experts of the next 4 layers are copied if they are not in the cache.</span></li><li class="vp-fact"><span class="vp-fk">Pacing</span><span class="vp-fv">None. Every selected expert is queued at once.</span></li><li class="vp-fact"><span class="vp-fk">Eviction</span><span class="vp-fv">LRU, with the selected experts protected from eviction.</span></li></ul></dd></div>
+    </dl>
+  </section>
+
+  <section class="vp-sec" id="results">
+    <h2 class="vp-h2">The MLP head helps between 256 and 992 slots, and costs time above 2,000</h2>
+    <div class="vp-grid">
+      <div class="vp-fig" id="latency">
+        <h3 class="vp-h3">Request latency against cache size</h3>
+        <div class="vp-chart" data-draw="line" data-cfg="oLat" data-source="results"></div>
+        <p class="vp-cap">Seconds per 96-token request. Without a head: <b data-draw="num" data-source="results" data-field="latency_s" data-where="key=orig.no-head.64" data-fmt="s1">—</b> at 64 slots, <b data-draw="num" data-source="results" data-field="latency_s" data-where="key=orig.no-head.768" data-fmt="s1">—</b> at 768 and <b data-draw="num" data-source="results" data-field="latency_s" data-where="key=orig.no-head.3968" data-fmt="s1">—</b> at 3,968. With the MLP head: <b data-draw="num" data-source="results" data-field="latency_s" data-where="key=orig.mlp-head.64" data-fmt="s1">—</b>, <b data-draw="num" data-source="results" data-field="latency_s" data-where="key=orig.mlp-head.768" data-fmt="s1">—</b> and <b data-draw="num" data-source="results" data-field="latency_s" data-where="key=orig.mlp-head.3968" data-fmt="s1">—</b>.</p>
+      </div>
+      <div class="vp-fig" id="ratio">
+        <h3 class="vp-h3">Latency with the MLP head relative to no head</h3>
+        <div class="vp-chart" data-draw="line" data-cfg="oRatio" data-source="results"></div>
+        <p class="vp-cap">Mean of the per-prompt ratio; whiskers span the slowest and fastest prompt. The dotted line is no change. The head gives <b data-draw="num" data-source="results" data-field="ratio" data-where="key=orig.mlp-head.256" data-fmt="r2">—</b> at 256 slots, <b data-draw="num" data-source="results" data-field="ratio" data-where="key=orig.mlp-head.512" data-fmt="r2">—</b> at 512, <b data-draw="num" data-source="results" data-field="ratio" data-where="key=orig.mlp-head.768" data-fmt="r2">—</b> at 768 and <b data-draw="num" data-source="results" data-field="ratio" data-where="key=orig.mlp-head.992" data-fmt="r2">—</b> at 992. It is at <b data-draw="num" data-source="results" data-field="ratio" data-where="key=orig.mlp-head.1984" data-fmt="r2">—</b> at 1,984 slots and <b data-draw="num" data-source="results" data-field="ratio" data-where="key=orig.mlp-head.3968" data-fmt="r2">—</b> at 3,968. At 64 slots it is at <b data-draw="num" data-source="results" data-field="ratio" data-where="key=orig.mlp-head.64" data-fmt="r2">—</b>.</p>
+      </div>
+      <div class="vp-fig" id="hit-rate">
+        <h3 class="vp-h3">Cache hit rate against cache size</h3>
+        <div class="vp-chart" data-draw="line" data-cfg="oHit" data-source="results"></div>
+        <p class="vp-cap">Share of expert uses that did not wait for a copy; a prefetched expert counts as a hit. Without a head, LRU serves <b data-draw="num" data-source="results" data-field="hit_rate" data-where="key=orig.no-head.256" data-fmt="pct0">—</b> of uses from the cache at 256 slots and <b data-draw="num" data-source="results" data-field="hit_rate" data-where="key=orig.no-head.512" data-fmt="pct0">—</b> at 512. With the MLP head the hit rate there is <b data-draw="num" data-source="results" data-field="hit_rate" data-where="key=orig.mlp-head.256" data-fmt="pct0">—</b> and <b data-draw="num" data-source="results" data-field="hit_rate" data-where="key=orig.mlp-head.512" data-fmt="pct0">—</b>.</p>
+      </div>
+      <div class="vp-fig" id="copies">
+        <h3 class="vp-h3">Expert copies per request</h3>
+        <div class="vp-chart" data-draw="line" data-cfg="oCopies" data-source="results"></div>
+        <p class="vp-cap">At 512 slots the total falls from <b data-draw="num" data-source="results" data-field="copies" data-where="key=orig.no-head.512" data-fmt="int">—</b> to <b data-draw="num" data-source="results" data-field="copies" data-where="key=orig.mlp-head.512" data-fmt="int">—</b> with the head, although <b data-draw="num" data-source="results" data-field="prefetched" data-where="key=orig.mlp-head.512" data-fmt="int">—</b> copies are prefetches and <b data-draw="num" data-source="results" data-field="unused" data-where="key=orig.mlp-head.512" data-fmt="int">—</b> of those are never used. At 64 slots the total rises from <b data-draw="num" data-source="results" data-field="copies" data-where="key=orig.no-head.64" data-fmt="int">—</b> to <b data-draw="num" data-source="results" data-field="copies" data-where="key=orig.mlp-head.64" data-fmt="int">—</b>.</p>
+      </div>
+    </div>
+    <div class="vp-fig" id="all-numbers">
+      <h3 class="vp-h3">Latency and hit rate at every cache size</h3>
+      <div class="vp-scroll"><table class="vp-table" data-source="results" data-row-key="key">
+        <thead><tr><th class="vp-th vp-num" data-field="series">Cache slots</th><th class="vp-th vp-num" data-field="lat_none" data-fmt="s2">Latency, no head</th><th class="vp-th vp-num" data-field="lat_mlp" data-fmt="s2">Latency, MLP head</th><th class="vp-th vp-num" data-field="ratio" data-fmt="ratio">Ratio</th><th class="vp-th vp-num" data-field="faster">Prompts faster</th><th class="vp-th vp-num" data-field="hit_none" data-fmt="pct1">Hit rate, no head</th><th class="vp-th vp-num" data-field="hit_mlp" data-fmt="pct1">Hit rate, MLP head</th></tr></thead>
+        <tbody data-draw="rows" data-fig="otable"></tbody>
+      </table></div>
+      <p class="vp-cap">Means over ten prompts. Ratio is the mean of the per-prompt ratio, so it is not exactly the ratio of the two latency columns.</p>
+    </div>
+    <div class="vp-fig" id="copy-numbers">
+      <h3 class="vp-h3">Expert copies per request at every cache size</h3>
+      <div class="vp-scroll"><table class="vp-table" data-source="results" data-row-key="key">
+        <thead><tr><th class="vp-th vp-num" data-field="series">Cache slots</th><th class="vp-th vp-num" data-field="copies_none" data-fmt="int">All copies, no head</th><th class="vp-th vp-num" data-field="copies_mlp" data-fmt="int">All copies, MLP head</th><th class="vp-th vp-num" data-field="prefetched" data-fmt="int">Of those, prefetched</th><th class="vp-th vp-num" data-field="unused" data-fmt="int">Prefetched and never used</th></tr></thead>
+        <tbody data-draw="rows" data-fig="otable"></tbody>
+      </table></div>
+      <p class="vp-cap">Per 96-token request, means over ten prompts.</p>
+    </div>
+  </section>
+
+  <section class="vp-sec" id="accounting">
+    <h2 class="vp-h2">Where the difference comes from</h2>
+    <p class="vp-p">One expert copy takes 0.70 ms on this link. The head changes latency in two ways: it changes how many copies are made, and it moves some copies into time when the layers are computing, where they do not add to latency.</p>
+    <div class="vp-fig" id="hidden">
+      <h3 class="vp-h3">Copies added or removed, and copy time hidden behind computation</h3>
+      <div class="vp-scroll"><table class="vp-table" data-source="results" data-row-key="key">
+        <thead><tr><th class="vp-th vp-num" data-field="series">Cache slots</th><th class="vp-th vp-num" data-field="d_copies" data-fmt="sint">Change in copies</th><th class="vp-th vp-num" data-field="copy_s" data-fmt="ss2">Time those copies take</th><th class="vp-th vp-num" data-field="d_latency_s" data-fmt="ss2">Measured change in latency</th><th class="vp-th vp-num" data-field="hidden_s" data-fmt="s2">Copy time hidden</th></tr></thead>
+        <tbody data-draw="rows" data-fig="oacct"></tbody>
+      </table></div>
+      <p class="vp-cap">MLP head against no head, per request. Hidden time is the time the changed copies take minus the measured change in latency; it is inferred, not timed on the link. From 64 to 992 slots about <b data-draw="num" data-source="results" data-field="hidden_s" data-where="key=oacct.768" data-fmt="s1">—</b> per request is hidden; at 2,976 slots and above, none. At 256 to 768 slots the head also lowers the number of copies, most likely because the experts it selects are protected from eviction; no run isolates that. Planning the prefetch costs about 8 ms of host time per pass in this version of the code, so the hidden time is probably larger than shown.</p>
+    </div>
+  </section>
+
+  <details class="vp-notes" id="notes">
+    <summary class="vp-notes-sum">How these numbers were measured, and their limits</summary>
+    <ul class="vp-list">
+      <li>One g6e.4xlarge instance, commit 600cea3 of the verify-pass-residency branch, with every later prototype switched off.</li>
+      <li>Ten hand-written benchmark prompts, 96 output tokens, one repetition per request. The cache is emptied before each request, so the prompt pass is included.</li>
+      <li>The benchmark prompts do not occur among the 1,613 prompts of the dataset the head was trained and validated on (checked by text).</li>
+      <li>No request was dropped. The rule would drop a request whose time outside copying is 40 ms per pass above its run's lower quartile.</li>
+      <li>Rows at different cache sizes are different memory budgets. Compare the two configurations only at the same size.</li>
+      <li>Beyond 992 slots the cache is split into pages, because the fused MoE kernel takes at most 1,023 experts per call.</li>
+    </ul>
+  </details>
+</div>
+
+<script>
+(function () {
+  const SRC = 'results';
+  const num = (v) => (v === null || v === undefined || v === '' || isNaN(+v)) ? null : +v;
+  const f1 = d3.format('.1f'), f2 = d3.format('.2f'), f3 = d3.format('.3f'), fi = d3.format(',.0f');
+  const FMT = {
+    s1: (v) => f1(v) + ' s', s2: (v) => f2(v) + ' s', pct0: (v) => d3.format('.0f')(v) + '%', pct1: (v) => f1(v) + '%',
+    int: fi, ratio: f3, r2: f2, ms: (v) => d3.format('.0f')(v) + ' ms', ms1: (v) => f1(v) + ' ms', sint: (v) => (v > 0 ? '+' : '') + fi(v), ss2: (v) => (v > 0 ? '+' : '') + f2(v) + ' s', chg: (v) => (v > 0 ? '+' : '') + f1(v) + '%', plain: (v) => String(v)
+  };
+  const C = (i) => dash.colors[i % dash.colors.length];
+  const MUTED = 'var(--cds-chart-muted)';
+  // One color per idea, the same in every graph. Context series (the original runtime, the old prefetch policy) are grey.
+  const STYLE = {
+    'Original runtime': {color: MUTED},
+    'Original runtime + default MLP prefetch': {color: MUTED, dash: '4 3'},
+    'Eviction rule + host-path fixes': {color: C(0)},
+    '+ next-pass head for eviction': {color: C(1)}, 'Next-pass head for eviction': {color: C(1)},
+    '+ both heads': {color: C(4)}, 'Both heads': {color: C(4)},
+    'Link-aware prefetch': {color: C(2)}, 'MLP head (probability at least 0.7)': {color: C(2)}, 'MLP head, one prefetch per layer step': {color: C(2)},
+    'MLP head': {color: C(2)}, 'MLP head (draft features)': {color: C(2)}, 'MLP head + use rate': {color: C(2), dash: '4 3'},
+    'Default prefetch (budget 8)': {color: MUTED},
+    'No head': {color: MUTED}, 'No head: all copies': {color: MUTED}, 'MLP head: all copies': {color: C(2)},
+    'MLP head: prefetched': {color: C(2), dash: '4 3'}, 'MLP head: prefetched, never used': {color: C(1)},
+    'Next-pass head on the CPU': {color: C(1), dash: '4 3'}, 'Next-pass head on the GPU': {color: C(1)},
+    'Both heads, next-pass head on the CPU': {color: C(4), dash: '4 3'}, 'Both heads, next-pass head on the GPU': {color: C(4)},
+    'Exact oracle': {color: MUTED, dash: '4 3'}, 'Oracle ranking': {color: MUTED, dash: '4 3'}, 'Use rate alone (no draft features)': {color: MUTED},
+    'LRU': {color: MUTED}, 'Expected-next-use': {color: C(0)}, 'Expected-next-use eviction': {color: C(0)}
+  };
+  const SIZES = ['512 slots', '768 slots', '992 slots', '1,984 slots', '2,976 slots'];
+  const styleOf = (name, i) => {
+    if (STYLE[name]) return STYLE[name];
+    const k = SIZES.indexOf(name);
+    if (k >= 0) return {color: C(0), opacity: 0.3 + 0.7 * k / (SIZES.length - 1)};   // cache sizes: one hue, darker = larger
+    return {color: C(i)};
+  };
+  const figRows = (fig) => { const g = dash.data(SRC); return g.status === 'ok' ? g.data.filter((r) => r.fig === fig) : null; };
+  const message = (el, text) => { const p = document.createElement('p'); p.className = 'vp-chart-msg'; p.textContent = text; el.replaceChildren(p); };
+  const waiting = (el) => { const s = dash.data(SRC).status; message(el, s === 'error' ? 'The results file did not load.' : s === 'loading' ? 'Loading…' : '—'); };
+
+  // ---- numbers inside sentences --------------------------------------------------------------------------------
+  dash.draw('num', (el) => {
+    const g = dash.data(SRC);
+    if (g.status !== 'ok') { el.textContent = '—'; return; }
+    const key = (el.dataset.where || '').replace(/^key=/, '');
+    const row = g.data.find((r) => r.key === key), v = row ? num(row[el.dataset.field]) : null;
+    el.textContent = v === null ? '—' : (FMT[el.dataset.fmt] || FMT.plain)(v);
+  });
+
+  // ---- tables with inline bars ---------------------------------------------------------------------------------
+  dash.draw('rows', (tb) => {
+    const table = tb.closest('table'); if (!table) return;
+    const cols = Array.from(table.querySelectorAll('thead th')).map((th) => ({field: th.dataset.field, fmt: th.dataset.fmt, bar: th.dataset.bar, numeric: th.classList.contains('vp-num')}));
+    const rows = figRows(tb.dataset.fig);
+    tb.replaceChildren();
+    if (!rows || !rows.length) {
+      const tr = document.createElement('tr'), td = document.createElement('td'); td.className = 'vp-td'; td.colSpan = cols.length;
+      td.textContent = !rows ? (dash.data(SRC).status === 'error' ? 'The results file did not load.' : '—') : 'Not measured yet.'; tr.append(td); tb.append(tr); return;
+    }
+    const maxOf = (c) => c.bar === '1' ? d3.max(rows, (r) => num(r[c.field])) : +c.bar;
+    rows.forEach((r) => {
+      const tr = document.createElement('tr'); tr.dataset.key = r.key;
+      cols.forEach((c, j) => {
+        const td = document.createElement('td'); td.className = 'vp-td' + (c.numeric ? ' vp-num' : '') + (j === 0 ? ' vp-lab' : '');
+        const raw = r[c.field], v = c.fmt ? num(raw) : raw;
+        const text = (v === null || v === undefined) ? '' : c.fmt ? FMT[c.fmt](v) : String(v);
+        if (c.bar && v !== null) {
+          const cell = document.createElement('div'); cell.className = 'vp-barcell';
+          const bar = document.createElement('span'); bar.className = 'vp-bar';
+          bar.style.width = Math.max(1, 110 * v / maxOf(c)) + 'px'; bar.style.background = j <= 1 ? C(0) : MUTED;
+          const val = document.createElement('span'); val.textContent = text; cell.append(bar, val); td.append(cell);
+        } else {
+          td.textContent = text;
+          if (c.fmt === 'chg' && v !== null && v !== 0) td.classList.add(v < 0 ? 'vp-good' : 'vp-bad');
+        }
+        tr.append(td);
+      });
+      tr.title = (r.n ? r.n + ' prompts · ' : '') + (r.run || '');
+      tb.append(tr);
+    });
+  });
+
+  // ---- stacked bars: link time per pass ------------------------------------------------------------------------
+  dash.draw('stack', (el) => {
+    const rows = figRows(el.dataset.fig);
+    if (!rows) return waiting(el);
+    if (!rows.length) return message(el, 'Not measured yet.');
+    const parts = Array.from(new Set(rows.slice().sort((a, b) => a.order - b.order).map((r) => r.series)));
+    const configs = Array.from(new Set(rows.slice().sort((a, b) => num(a.x) - num(b.x)).map((r) => r.xlabel)));
+    const colorOf = (p) => p === parts[0] ? C(0) : MUTED, opacityOf = (p) => p === parts[0] ? 1 : [1, 0.75, 0.5, 0.3][parts.indexOf(p)];
+    const total = (c) => d3.sum(rows.filter((r) => r.xlabel === c), (r) => num(r.ms)), maxTotal = d3.max(configs, total);
+    const wrap = document.createElement('div'); wrap.className = 'vp-stack';
+    const legend = document.createElement('div'); legend.className = 'vp-legend';
+    parts.forEach((p) => { const k = document.createElement('span'); k.className = 'vp-key'; const sw = document.createElement('span'); sw.className = 'vp-swatch-box'; sw.style.background = colorOf(p); sw.style.opacity = opacityOf(p); const t = document.createElement('span'); t.textContent = p; k.append(sw, t); legend.append(k); });
+    wrap.append(legend);
+    configs.forEach((c) => {
+      const row = document.createElement('div'); row.className = 'vp-stack-row';
+      const lab = document.createElement('div'); lab.className = 'vp-stack-lab'; lab.textContent = c;
+      const bar = document.createElement('div'); bar.className = 'vp-stack-bar'; bar.setAttribute('role', 'img');
+      const mine = parts.map((p) => rows.find((r) => r.xlabel === c && r.series === p)).filter(Boolean);
+      mine.forEach((r) => { const s = document.createElement('span'); s.className = 'vp-stack-seg'; s.style.width = (100 * num(r.ms) / maxTotal) + '%'; s.style.background = colorOf(r.series); s.style.opacity = opacityOf(r.series); bar.append(s); });
+      if (!mine.length) return;
+      const busy = mine.find((r) => r.series === parts[0]) || mine[0], idle = d3.sum(mine.filter((r) => r.series !== parts[0]), (r) => num(r.ms));
+      bar.setAttribute('aria-label', c + ': link busy ' + FMT.ms(num(busy.ms)) + ', idle ' + FMT.ms(idle));
+      const note = document.createElement('div'); note.className = 'vp-stack-note';
+      note.textContent = 'busy ' + FMT.ms(num(busy.ms)) + ' · idle ' + FMT.ms(idle) + ' (' + mine.filter((r) => r.series !== parts[0]).map((r) => r.series.replace('Idle ', '') + ' ' + f1(num(r.ms))).join(', ') + ')';
+      row.append(lab, bar, note); wrap.append(row);
+    });
+    el.replaceChildren(wrap);
+  });
+
+  // ---- line graphs -----------------------------------------------------------------------------------------------
+  const ratioAxis = (ref) => ({y: 'ratio', yFmt: f2, whisk: true, ref: 1, yTitle: 'Latency relative to ' + ref, ySub: 'below 1.00 is faster'});
+  const LINE = {
+    oLat: {fig: 'orig', y: 'latency_s', yTitle: 'Request latency (seconds)', yFmt: (v) => v + ' s', zero: true, xTitle: 'Cache size (expert slots)', xFmt: fi, x0: 0, tipFmt: FMT.s2, aria: 'Request latency against cache size on the original runtime, with and without the MLP head'},
+    oRatio: Object.assign({fig: 'orig', xTitle: 'Cache size (expert slots)', xFmt: fi, x0: 0, tipFmt: f3, labels: true, aria: 'Latency with the MLP head relative to no head on the original runtime, against cache size'}, ratioAxis('no head')),
+    oHit: {fig: 'orig', y: 'hit_rate', yTitle: 'Cache hit rate', yFmt: (v) => v + '%', yDomain: () => [0, 100], xTitle: 'Cache size (expert slots)', xFmt: fi, x0: 0, tipFmt: FMT.pct1, aria: 'Cache hit rate against cache size on the original runtime, with and without the MLP head'},
+    oCopies: {fig: 'ocopies', y: 'count', yTitle: 'Expert copies per request', yFmt: fi, zero: true, xTitle: 'Cache size (expert slots)', xFmt: fi, x0: 0, tipFmt: fi, aria: 'Expert copies per request against cache size: all copies without a head, and all, prefetched and unused copies with the MLP head'},
+    slotsHit: {fig: 'slots', y: 'hit_rate', yTitle: 'Cache hit rate', yFmt: (v) => v + '%', yDomain: () => [0, 100], xTitle: 'Cache size (expert slots)', xFmt: fi, x0: 0, tipFmt: FMT.pct1, aria: 'Cache hit rate against cache size, by configuration'},
+    slotsLatency: {fig: 'slots', y: 'latency_s', yTitle: 'Request latency (seconds)', yFmt: (v) => v + ' s', zero: true, xTitle: 'Cache size (expert slots)', xFmt: fi, x0: 0, tipFmt: FMT.s2, aria: 'Request latency against cache size, by configuration'},
+    vsOrig: Object.assign({fig: 'vsorig', xTitle: 'Cache size (expert slots)', xFmt: fi, x0: 0, tipFmt: f3, aria: 'Latency of each configuration relative to the original runtime at the same cache size'}, ratioAxis('original runtime')),
+    gain: Object.assign({fig: 'gain', xTitle: 'Cache size (expert slots)', xFmt: fi, x0: 0, tipFmt: f3, aria: 'Latency of each head relative to no head, against cache size'}, ratioAxis('no head')),
+    headGpu: Object.assign({fig: 'headgpu', ordinal: true, xTitle: 'Cache size (expert slots)', tipFmt: f3, aria: 'Latency relative to no head with the next-pass head scored on the CPU and on the GPU, at three cache sizes'}, ratioAxis('no head')),
+    simSlots: {fig: 'simslots', y: 'hit_rate', yTitle: 'Simulated cache hit rate', yFmt: (v) => v + '%', yDomain: () => [0, 100], xTitle: 'Cache size (expert slots)', xFmt: fi, x0: 0, tipFmt: FMT.pct1, aria: 'Simulated cache hit rate against cache size for LRU and expected-next-use eviction'},
+    rate: Object.assign({fig: 'rate', ordinal: true, xTitle: 'Prefetches allowed per layer step', tipFmt: f3, labels: true, aria: 'Latency relative to no prefetch against the prefetch rate limit'}, ratioAxis('no prefetch')),
+    threshold: Object.assign({fig: 'threshold', xTitle: 'Minimum predicted probability', xFmt: f2, tipFmt: f3, labels: true, aria: 'Latency relative to no prefetch against the probability threshold'}, ratioAxis('no prefetch')),
+    budget: Object.assign({fig: 'budget', xTitle: 'Prefetch budget per layer', xFmt: fi, x0: 0, tipFmt: f3, labels: true, aria: 'Latency relative to no prefetch against the per-layer prefetch budget'}, ratioAxis('no prefetch')),
+    budgetHit: Object.assign({fig: 'budget', x: 'hit_rate', xTitle: 'Cache hit rate', xFmt: (v) => v + '%', allTicks: false, tipFmt: f3, pointLabel: (r) => String(r.xlabel), pointName: 'Budget per layer:', aria: 'Latency relative to no prefetch against cache hit rate, for prefetch budgets 1 to 16'}, ratioAxis('no prefetch')),
+    lookahead: Object.assign({fig: 'lookahead', xTitle: 'Lookahead (layers)', xFmt: fi, x0: 0, tipFmt: f3, labels: true, aria: 'Latency relative to no prefetch against the prefetch lookahead'}, ratioAxis('no prefetch')),
+    pr: {fig: 'pr', x: 'recall', y: 'precision', yFmt: (v) => v + '%', yDomain: () => [0, 100], xDomain: [0, 100], xTitle: 'Recall: share of needed experts found', xFmt: (v) => v + '%', yTitle: 'Precision: share of picked experts that are needed', tipFmt: FMT.pct1, pointLabel: (r) => r.series === 'MLP head (draft features)' ? String(r.xlabel) : '', allTicks: false, aria: 'Precision against recall of the MLP head on experts not used in the previous pass'},
+    foresight: {fig: 'foresight', ordinal: true, y: 'loads_per_pass', yFmt: fi, zero: true, xTitle: 'What the eviction rule knows', yTitle: 'Expert loads per pass', tipFmt: f1, aria: 'Simulated loads per pass by how much of the future the eviction rule knows, at four cache sizes'},
+    decay: Object.assign({fig: 'decay', xTitle: 'Decay per pass', xFmt: f2, tipFmt: f3, labels: true, aria: 'Latency against the use-rate decay of the eviction rule'}, ratioAxis('decay 0.9')),
+    depth: Object.assign({fig: 'depth', ordinal: true, xTitle: 'Draft tokens per verification pass', tipFmt: f3, aria: 'Latency relative to depth 2 against speculation depth, at several cache sizes'}, ratioAxis('depth 2'))
+  };
+
+  dash.draw('line', (el) => {
+    const cfg = LINE[el.dataset.cfg]; if (!cfg) return;
+    const all = figRows(cfg.fig);
+    if (!all) return waiting(el);
+    const xf = cfg.x || 'x';
+    const pts = all.filter((r) => num(r[cfg.y]) !== null && (cfg.ordinal || num(r[xf]) !== null));
+    if (!pts.length) return message(el, 'Not measured yet.');
+    const names = Array.from(new Set(pts.map((r) => r.series)));
+    const st = new Map(names.map((n, i) => [n, styleOf(n, i)]));
+    el.replaceChildren();
+
+    const legend = d3.select(el).append('div').attr('class', 'vp-legend');
+    if (names.length > 1) names.forEach((n) => {
+      const k = legend.append('span').attr('class', 'vp-key');
+      k.append('span').attr('class', 'vp-swatch').style('border-top-color', st.get(n).color).style('border-top-style', st.get(n).dash ? 'dashed' : 'solid').style('opacity', st.get(n).opacity || 1);
+      k.append('span').text(n);
+    });
+
+    const W = Math.max(260, el.clientWidth), H = Math.min(340, Math.max(240, W * 0.6));
+    const svg = d3.select(el).append('svg').attr('class', 'vp-svg').attr('width', '100%').attr('viewBox', '0 0 ' + W + ' ' + H).attr('role', 'img').attr('aria-label', cfg.aria);
+
+    // y scale
+    let lo = d3.min(pts, (r) => num(cfg.whisk && r.ratio_lo !== null ? r.ratio_lo : r[cfg.y])), hi = d3.max(pts, (r) => num(cfg.whisk && r.ratio_hi !== null ? r.ratio_hi : r[cfg.y]));
+    if (cfg.ref !== undefined) { lo = Math.min(lo, cfg.ref); hi = Math.max(hi, cfg.ref); }
+    let dom = cfg.yDomain ? cfg.yDomain() : cfg.zero ? [0, hi * 1.08] : [lo - (hi - lo) * 0.12 - 1e-9, hi + (hi - lo) * 0.12 + 1e-9];
+    const y = d3.scaleLinear().domain(dom).nice(5);
+    const yTicks = y.ticks(5);
+    // margins from the labels as drawn
+    const probe = svg.append('g');
+    const widest = d3.max(yTicks.map((t) => { const n = probe.append('text').attr('class', 'vp-tick').text(cfg.yFmt(t)); return n.node().getComputedTextLength(); })) || 30;
+    // y-axis title along the axis; two lines when it is longer than the plot is tall
+    const mb = cfg.xTitle ? 46 : 28, plotH = H - mb - 14;
+    let yLines = [];
+    if (cfg.yTitle) {
+      const fits = (s) => { const n = probe.append('text').attr('class', 'vp-axt').text(s); return n.node().getComputedTextLength() <= plotH; };
+      yLines = [cfg.yTitle];
+      if (!fits(cfg.yTitle)) {
+        const w = cfg.yTitle.split(' '); let best = 1, gap = Infinity;
+        for (let i = 1; i < w.length; i++) { const d = Math.abs(w.slice(0, i).join(' ').length - w.slice(i).join(' ').length); if (d < gap) { gap = d; best = i; } }
+        if (w.length > 1) yLines = [w.slice(0, best).join(' '), w.slice(best).join(' ')];
+      }
+    }
+    yLines = yLines.map((s) => ({text: s, cls: 'vp-axt'}));
+    if (cfg.ySub) yLines.push({text: cfg.ySub, cls: 'vp-axs'});
+    probe.remove();
+    const m = {l: Math.ceil(widest) + 12 + (yLines.length ? yLines.length * 16 + 6 : 0), r: 22, t: 14, b: mb};
+    y.range([H - m.b, m.t]);
+
+    // x scale
+    let x, xVals, xLabel;
+    if (cfg.ordinal) {
+      const order = []; pts.slice().sort((a, b) => d3.ascending(num(a.x), num(b.x))).forEach((r) => { if (!order.includes(r.xlabel)) order.push(r.xlabel); });
+      const band = d3.scalePoint().domain(order).range([m.l, W - m.r]).padding(0.35);
+      x = (r) => band(r.xlabel); xVals = order.map((d) => ({pos: band(d), text: d}));
+    } else {
+      const ext = d3.extent(pts, (r) => num(r[xf])); const d0 = cfg.xDomain || [cfg.x0 !== undefined ? cfg.x0 : ext[0] - (ext[1] - ext[0]) * 0.06, ext[1] + (ext[1] - ext[0]) * 0.03];
+      const lin = d3.scaleLinear().domain(d0).range([m.l, W - m.r]);
+      x = (r) => lin(num(r[xf]));
+      const vals = cfg.allTicks === false ? lin.ticks(5) : Array.from(new Set(pts.map((r) => num(r[xf])))).sort(d3.ascending);
+      xVals = vals.map((v) => ({pos: lin(v), text: (cfg.xFmt || String)(v)}));
+    }
+
+    // grid, axes
+    const g = svg.append('g');
+    g.selectAll('line').data(yTicks).join('line').attr('x1', m.l).attr('x2', W - m.r).attr('y1', (d) => y(d)).attr('y2', (d) => y(d)).style('stroke', 'var(--cds-chart-grid)');
+    g.selectAll('text').data(yTicks).join('text').attr('class', 'vp-tick').attr('x', m.l - 8).attr('y', (d) => y(d)).attr('dy', '0.32em').attr('text-anchor', 'end').text((d) => cfg.yFmt(d));
+    svg.append('line').attr('x1', m.l).attr('x2', W - m.r).attr('y1', H - m.b).attr('y2', H - m.b).style('stroke', 'var(--cds-chart-axis)');
+    if (cfg.ref !== undefined) {
+      svg.append('line').attr('x1', m.l).attr('x2', W - m.r).attr('y1', y(cfg.ref)).attr('y2', y(cfg.ref)).style('stroke', 'var(--cds-chart-reference)').style('stroke-dasharray', '2 3');
+    }
+    let lastEnd = -1e9;
+    xVals.forEach((t) => {
+      const node = svg.append('text').attr('class', 'vp-tick').attr('x', t.pos).attr('y', H - m.b + 16).attr('text-anchor', 'middle').text(t.text);
+      const w = node.node().getComputedTextLength();
+      if (t.pos - w / 2 < lastEnd + 6) node.remove(); else { lastEnd = t.pos + w / 2; svg.append('line').attr('x1', t.pos).attr('x2', t.pos).attr('y1', H - m.b).attr('y2', H - m.b + 4).style('stroke', 'var(--cds-chart-axis)'); }
+    });
+    if (cfg.xTitle) svg.append('text').attr('class', 'vp-axt').attr('x', (m.l + W - m.r) / 2).attr('y', H - 8).attr('text-anchor', 'middle').text(cfg.xTitle);
+    yLines.forEach((s, i) => svg.append('text').attr('class', s.cls).attr('transform', 'translate(' + (12 + i * 16) + ',' + (m.t + plotH / 2) + ') rotate(-90)').attr('text-anchor', 'middle').text(s.text));
+
+    // series
+    const line = d3.line().x((r) => x(r)).y((r) => y(num(r[cfg.y])));
+    const drawn = [];
+    names.forEach((n, i) => {
+      const s = st.get(n), mine = pts.filter((r) => r.series === n).sort((a, b) => d3.ascending(cfg.ordinal ? x(a) : num(a[xf]), cfg.ordinal ? x(b) : num(b[xf])));
+      const dodge = cfg.whisk && names.length > 1 ? (i - (names.length - 1) / 2) * 5 : 0;
+      const grp = svg.append('g').style('opacity', s.opacity || 1);
+      if (cfg.whisk) grp.selectAll('line').data(mine.filter((r) => num(r.ratio_lo) !== null && num(r.ratio_lo) !== num(r.ratio_hi))).join('line').attr('x1', (r) => x(r) + dodge).attr('x2', (r) => x(r) + dodge).attr('y1', (r) => y(num(r.ratio_lo))).attr('y2', (r) => y(num(r.ratio_hi))).style('stroke', s.color).style('stroke-width', 1.5).style('opacity', 0.45);
+      grp.append('path').attr('d', d3.line().x((r) => x(r) + dodge).y((r) => y(num(r[cfg.y])))(mine)).style('fill', 'none').style('stroke', s.color).style('stroke-width', 2).style('stroke-dasharray', s.dash || null);
+      grp.selectAll('circle').data(mine).join('circle').attr('cx', (r) => x(r) + dodge).attr('cy', (r) => y(num(r[cfg.y]))).attr('r', 3.5).style('fill', s.color).style('stroke', 'var(--color-bg)').style('stroke-width', 1.5);
+      mine.forEach((r) => drawn.push({r: r, px: x(r) + dodge, py: y(num(r[cfg.y])), color: s.color}));
+    });
+    // printed values: away from the other series at the same x, and dropped where they would meet a label already placed
+    const placed = [];
+    const put = (text, px, py, anchor) => {
+      const node = svg.append('text').attr('class', 'vp-val').attr('x', px).attr('y', py).attr('text-anchor', anchor).text(text);
+      const w = node.node().getComputedTextLength(), x0 = anchor === 'middle' ? px - w / 2 : px, box = {x0: x0 - 3, x1: x0 + w + 3, y0: py - 12, y1: py + 3};
+      const hitsLabel = placed.some((b) => box.x0 < b.x1 && box.x1 > b.x0 && box.y0 < b.y1 && box.y1 > b.y0);
+      const hitsDot = drawn.some((d) => d.px > box.x0 && d.px < box.x1 && d.py > box.y0 - 3 && d.py < box.y1 + 3);
+      if (hitsLabel || hitsDot || box.x0 < 0 || box.x1 > W) node.remove(); else placed.push(box);
+    };
+    if (cfg.labels && names.length <= 2) drawn.forEach((d) => {
+      const others = drawn.filter((o) => o !== d && Math.abs(o.px - d.px) < 12);
+      const above = !others.length || others.every((o) => d.py <= o.py);
+      put(cfg.tipFmt(num(d.r[cfg.y])), d.px, d.py + (above ? -9 : 18), 'middle');
+    });
+    if (cfg.pointLabel) drawn.forEach((d) => { const t = cfg.pointLabel(d.r); if (t) put(t, d.px + 8, d.py - 7, 'start'); });
+
+    // tooltip: nearest point
+    const tip = d3.select(el).append('div').attr('class', 'vp-tip').style('display', 'none');
+    const ring = svg.append('circle').attr('r', 6).style('fill', 'none').style('stroke-width', 2).style('display', 'none');
+    const show = (ev) => {
+      const box = svg.node().getBoundingClientRect(), k = W / box.width, mx = (ev.clientX - box.left) * k, my = (ev.clientY - box.top) * k;
+      const d = d3.least(drawn, (p) => (p.px - mx) * (p.px - mx) + (p.py - my) * (p.py - my)); if (!d) return;
+      const r = d.r; ring.attr('cx', d.px).attr('cy', d.py).style('stroke', d.color).style('display', null);
+      tip.style('display', null).selectAll('*').remove();
+      tip.append('div').attr('class', 'vp-tip-h').text(r.series);
+      const xl = cfg.ordinal ? r.xlabel : (cfg.xFmt || String)(num(r[xf]));
+      tip.append('div').text((cfg.xTitle ? cfg.xTitle + ': ' : '') + xl);
+      tip.append('div').text((cfg.yTitle || 'Value') + ': ' + cfg.tipFmt(num(r[cfg.y])));
+      if (cfg.whisk && num(r.ratio_lo) !== null) tip.append('div').attr('class', 'vp-tip-l').text('Prompts: ' + f3(num(r.ratio_lo)) + ' to ' + f3(num(r.ratio_hi)) + (r.faster ? ' · faster on ' + r.faster : ''));
+      if (num(r.latency_s) !== null && cfg.y !== 'latency_s') tip.append('div').attr('class', 'vp-tip-l').text('Latency ' + FMT.s2(num(r.latency_s)) + (num(r.hit_rate) !== null ? ' · hit rate ' + FMT.pct1(num(r.hit_rate)) : ''));
+      if (cfg.pointName) tip.append('div').attr('class', 'vp-tip-l').text(cfg.pointName + ' ' + r.xlabel);
+      if (num(r.picked) !== null) tip.append('div').attr('class', 'vp-tip-l').text('Picks ' + f1(num(r.picked)) + ' experts per pass at probability ' + r.xlabel);
+      if (r.n) tip.append('div').attr('class', 'vp-tip-l').text(r.n + ' prompts');
+      const host = el.getBoundingClientRect(), tw = tip.node().offsetWidth, th = tip.node().offsetHeight;
+      let left = (box.left - host.left) + d.px / k + 12; if (left + tw > host.width) left = Math.max(0, (box.left - host.left) + d.px / k - tw - 12);
+      let top = (box.top - host.top) + d.py / k - th - 10; if (top < 0) top = (box.top - host.top) + d.py / k + 14;
+      tip.style('left', left + 'px').style('top', top + 'px');
+    };
+    svg.on('pointermove', show).on('pointerdown', show).on('pointerleave', () => { tip.style('display', 'none'); ring.style('display', 'none'); });
+  });
+})();
+</script>

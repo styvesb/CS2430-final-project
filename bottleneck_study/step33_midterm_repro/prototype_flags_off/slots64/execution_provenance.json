@@ -1,0 +1,6 @@
+{
+  "source_sha256": "e40081db1390ea8fd34747c30685dd3b826d519986bff2570743a292b97cfebf",
+  "manifest_sha256": "c41d48bcd2302ec72f58b86060004c42ac1c8dd827f594c8246398df23ed0cb5",
+  "resource_limit_disabled": true,
+  "resource_override_sha256": "53a7061c802a3c7505d7085fe4b771ebbfab2923f913ec34257ca80d167a44a9"
+}

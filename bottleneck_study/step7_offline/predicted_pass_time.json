@@ -1,0 +1,194 @@
+[
+ {
+  "slots": 64,
+  "policy": "LRU (runtime default)",
+  "loads_per_pass": 783.6871880199667,
+  "ms_per_pass": 588.0916685524127
+ },
+ {
+  "slots": 64,
+  "policy": "ENU",
+  "loads_per_pass": 748.3486781290442,
+  "ms_per_pass": 563.2911023109632
+ },
+ {
+  "slots": 256,
+  "policy": "LRU (runtime default)",
+  "loads_per_pass": 783.6871880199667,
+  "ms_per_pass": 588.0916685524127
+ },
+ {
+  "slots": 256,
+  "policy": "ENU",
+  "loads_per_pass": 615.2486596413385,
+  "ms_per_pass": 469.88150933629134
+ },
+ {
+  "slots": 512,
+  "policy": "LRU (runtime default)",
+  "loads_per_pass": 783.6871880199667,
+  "ms_per_pass": 588.0916685524127
+ },
+ {
+  "slots": 512,
+  "policy": "ENU",
+  "loads_per_pass": 489.063967461638,
+  "ms_per_pass": 381.3250923645776
+ },
+ {
+  "slots": 512,
+  "policy": "ENU + learned next pass",
+  "loads_per_pass": 455.76113884266965,
+  "ms_per_pass": 357.95316723978556
+ },
+ {
+  "slots": 512,
+  "policy": "next pass known exactly",
+  "loads_per_pass": 364.21981882048436,
+  "ms_per_pass": 293.7094688482159
+ },
+ {
+  "slots": 512,
+  "policy": "whole future known (Belady)",
+  "loads_per_pass": 355.22055832871143,
+  "ms_per_pass": 287.3937878350897
+ },
+ {
+  "slots": 640,
+  "policy": "LRU (runtime default)",
+  "loads_per_pass": 777.8199297467185,
+  "ms_per_pass": 583.974026696247
+ },
+ {
+  "slots": 640,
+  "policy": "ENU",
+  "loads_per_pass": 437.16472545757074,
+  "ms_per_pass": 344.9022043261232
+ },
+ {
+  "slots": 768,
+  "policy": "LRU (runtime default)",
+  "loads_per_pass": 596.9848400813459,
+  "ms_per_pass": 457.0639607690885
+ },
+ {
+  "slots": 768,
+  "policy": "ENU",
+  "loads_per_pass": 390.4481419855796,
+  "ms_per_pass": 312.11650604547975
+ },
+ {
+  "slots": 768,
+  "policy": "ENU + learned next pass",
+  "loads_per_pass": 356.3300055463117,
+  "ms_per_pass": 288.1723978924016
+ },
+ {
+  "slots": 768,
+  "policy": "next pass known exactly",
+  "loads_per_pass": 293.0804215196894,
+  "ms_per_pass": 243.78383982251802
+ },
+ {
+  "slots": 768,
+  "policy": "whole future known (Belady)",
+  "loads_per_pass": 253.6651876502126,
+  "ms_per_pass": 216.12222869291918
+ },
+ {
+  "slots": 880,
+  "policy": "LRU (runtime default)",
+  "loads_per_pass": 413.7036420780181,
+  "ms_per_pass": 328.4372160103531
+ },
+ {
+  "slots": 880,
+  "policy": "ENU",
+  "loads_per_pass": 353.4971344056203,
+  "ms_per_pass": 286.18428892586434
+ },
+ {
+  "slots": 992,
+  "policy": "LRU (runtime default)",
+  "loads_per_pass": 376.50027731558515,
+  "ms_per_pass": 302.3278946200777
+ },
+ {
+  "slots": 992,
+  "policy": "ENU",
+  "loads_per_pass": 319.95581438343504,
+  "ms_per_pass": 262.6449905342947
+ },
+ {
+  "slots": 992,
+  "policy": "ENU + learned next pass",
+  "loads_per_pass": 291.3651321870956,
+  "ms_per_pass": 242.58004976890368
+ },
+ {
+  "slots": 992,
+  "policy": "next pass known exactly",
+  "loads_per_pass": 247.97004991680532,
+  "ms_per_pass": 212.12538103161395
+ },
+ {
+  "slots": 992,
+  "policy": "whole future known (Belady)",
+  "loads_per_pass": 196.3399889073766,
+  "ms_per_pass": 175.8914042151969
+ },
+ {
+  "slots": 1280,
+  "policy": "LRU (runtime default)",
+  "loads_per_pass": 298.39988907376596,
+  "ms_per_pass": 247.51704215196895
+ },
+ {
+  "slots": 1280,
+  "policy": "ENU",
+  "loads_per_pass": 246.27787021630616,
+  "ms_per_pass": 210.93780931780364
+ },
+ {
+  "slots": 1984,
+  "policy": "LRU (runtime default)",
+  "loads_per_pass": 153.1798853762248,
+  "ms_per_pass": 145.60164355703458
+ },
+ {
+  "slots": 1984,
+  "policy": "ENU",
+  "loads_per_pass": 128.09447217600297,
+  "ms_per_pass": 127.99670057311889
+ },
+ {
+  "slots": 1984,
+  "policy": "ENU + learned next pass",
+  "loads_per_pass": 121.03531151784064,
+  "ms_per_pass": 123.04258162322057
+ },
+ {
+  "slots": 1984,
+  "policy": "next pass known exactly",
+  "loads_per_pass": 114.63357367350712,
+  "ms_per_pass": 118.5498420040673
+ },
+ {
+  "slots": 1984,
+  "policy": "whole future known (Belady)",
+  "loads_per_pass": 78.47846182288778,
+  "ms_per_pass": 93.17618450730265
+ },
+ {
+  "slots": 2976,
+  "policy": "LRU (runtime default)",
+  "loads_per_pass": 66.99168053244593,
+  "ms_per_pass": 85.11476139767055
+ },
+ {
+  "slots": 2976,
+  "policy": "ENU",
+  "loads_per_pass": 65.05028655943798,
+  "ms_per_pass": 83.75229110741358
+ }
+]

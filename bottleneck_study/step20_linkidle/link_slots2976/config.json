@@ -1,0 +1,72 @@
+{
+  "protocol": "bottleneck-capacity-v1",
+  "prompt_source": null,
+  "group_fastpath": true,
+  "async_remap": true,
+  "eviction_rule": "enu",
+  "eviction_decay": 0.9,
+  "warm_sequence": false,
+  "page_slots": 992,
+  "pages": 3,
+  "slots": 2976,
+  "cache_bytes": 28085059584,
+  "modes": [
+    "demand",
+    "oracle",
+    "new_mlp"
+  ],
+  "token_lengths": [
+    96
+  ],
+  "repeats": [
+    1
+  ],
+  "prompt_counts": [
+    4
+  ],
+  "cache_state": "cold before each request",
+  "gamma": 2,
+  "relaxed_speculation_check": false,
+  "linklog_prompts": 3,
+  "seed": 2430,
+  "threads": 4,
+  "gpu_memory_utilization": 0.9,
+  "residency_file": "/home/ubuntu/cs2430-bottleneck5/residency/__init__.py",
+  "source_root": "/home/ubuntu/cs2430-bottleneck5",
+  "source_head": "600cea3c8d3c277ffcf010a18406b0fe00a2de5a",
+  "source_diff_sha256": "267f05c390cd6103be39af80f418657d1fbb9ede08627df0b64678359da9ec78",
+  "source_diff_stat": " residency/cache.py              |  85 ++++++++++++++++++++--\n residency/cuda_transfer.py      |  60 ++++++++++++++--\n residency/execution.py          |  29 ++++++--\n residency/load_tracking.py      |   9 ++-\n residency/scheduler.py          | 155 ++++++++++++++++++++++++++++++++++++++--\n residency/transfer_lifecycle.py | 112 +++++++++++++++++++++++++----\n residency/vllm_storage.py       |  23 ++++++\n 7 files changed, 439 insertions(+), 34 deletions(-)\n",
+  "script_sha256": "662608f243d2ac57a09549e560aa291d324eb841ba774951dd76ce0317761e43",
+  "artifacts": {
+    "new_mlp": {
+      "path": "/home/ubuntu/cs2430-bottleneck5/experiments/vpr_prediction_scaling_20261106_v2/1463/mlp_best.npz",
+      "sha256": "c4cb9d4de943e0bd442161db398bfbcbcd7ee6e2b1417ba39faed8a260e35a25"
+    }
+  },
+  "midterm_reference_prompts": 10,
+  "argv": [
+    "/home/ubuntu/cs2430-project/experiments/bottleneck_20261123T011513Z/step20_linkidle/capacity_experiment.py",
+    "--out",
+    "/home/ubuntu/cs2430-project/experiments/bottleneck_20261123T011513Z/step20_linkidle/link_slots2976",
+    "--slots",
+    "2976",
+    "--page-slots",
+    "992",
+    "--gpu-memory-utilization",
+    "0.9",
+    "--eviction-rule",
+    "enu",
+    "--group-fastpath",
+    "--async-remap",
+    "--tokens",
+    "96",
+    "--repeats",
+    "1",
+    "--modes",
+    "demand,oracle,new_mlp",
+    "--prompts",
+    "4",
+    "--linklog",
+    "3"
+  ]
+}

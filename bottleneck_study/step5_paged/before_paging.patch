@@ -1,0 +1,258 @@
+diff --git a/residency/cache.py b/residency/cache.py
+index 7f3f773..4e893df 100644
+--- a/residency/cache.py
++++ b/residency/cache.py
+@@ -3,6 +3,7 @@ from __future__ import annotations
+ 
+ from . import execution_trace as xt
+ import torch
++from collections import OrderedDict
+ from time import perf_counter_ns
+ 
+ 
+@@ -88,7 +89,9 @@ class ExpertCache:
+         self.attribution_generation = 0
+         self.resident = {}
+         self.load_origin = {}
+-        self.recency = {}
++        # Ordered oldest-touch first, so the scheduler can find an LRU victim
++        # without scanning every resident expert.
++        self.recency = OrderedDict()
+         self.clock = 0
+         self.hits = self.misses = self.loads = self.evictions = 0
+         self.peak_occupancy = 0
+@@ -102,6 +105,7 @@ class ExpertCache:
+     def touch(self, key):
+         self.clock += 1
+         self.recency[key] = self.clock
++        self.recency.move_to_end(key)
+ 
+     def admit(self, key, victim=None, *, kind='unclassified'):
+         if self.transfer_backend is not None:
+@@ -156,7 +160,7 @@ class ExpertCache:
+         if len(self.resident) == self.capacity:
+             if victim not in self.resident:
+                 raise ValueError('Full cache needs the selected victim')
+-            old = backend.lifecycle.resident[victim]
++            old = backend.lifecycle.resident_handle(victim)
+             backend.make_reusable(old, speculative=kind == 'speculative')
+             backend.evict(old, reap=False)
+         attribution = Attribution('worker', self.attribution_generation, self.tracker.pass_id)
+@@ -192,7 +196,7 @@ class ExpertCache:
+         for handle,reader in list(self.readers.values()):
+             self.transfer_backend.release(handle,reader)
+         self.readers.clear()
+-        self.transfer_backend.poll()
++        self.transfer_backend.poll(snapshot=False)
+ 
+     def drain_transfers(self, *, cold=False):
+         if self.transfer_backend is not None:
+diff --git a/residency/cuda_transfer.py b/residency/cuda_transfer.py
+index cfc5a00..409071e 100644
+--- a/residency/cuda_transfer.py
++++ b/residency/cuda_transfer.py
+@@ -127,10 +127,11 @@ class TransferBackend:
+             self.poisoned = str(error)
+             raise LifecycleError('CUDA operation failed; backend poisoned') from error
+ 
+-    def poll(self):
++    def poll(self, *, snapshot=True):
+         self._check()
+         self.lifecycle.poll()
+-        return self.lifecycle.snapshot()
++        # The snapshot scans every slot; hot paths pass snapshot=False.
++        return self.lifecycle.snapshot() if snapshot else None
+ 
+     def load(self, key, origin, attribution, *, victim=None, retiring=None):
+         return self._traced('backend.load', lambda: self._load(key, origin, attribution, victim=victim, retiring=retiring))
+diff --git a/residency/load_tracking.py b/residency/load_tracking.py
+index 1771304..9af9e20 100644
+--- a/residency/load_tracking.py
++++ b/residency/load_tracking.py
+@@ -4,6 +4,8 @@ from copy import deepcopy
+ 
+ 
+ class LoadTracker:
++    RESIDENT_SNAPSHOT_LIMIT = 256
++
+     def __init__(self, event_limit=128):
+         self.next_id = 0
+         self.pass_id = 0
+@@ -81,9 +83,12 @@ class LoadTracker:
+     def end_pass(self, aborted=False):
+         if self.pass_active:
+             self.counts['aborted_passes' if aborted else 'completed_passes'] += 1
++            # Diagnostic snapshot only. Copying every resident on every pass
++            # grows with cache size, so large caches record the count instead.
++            detailed = len(self.active) <= self.RESIDENT_SNAPSHOT_LIMIT
+             self.events.append(dict(event='pass_completion', pass_id=self.pass_id,
+-                                    aborted=aborted,
+-                                    residents=deepcopy(list(self.active.values()))))
++                                    aborted=aborted, resident_count=len(self.active),
++                                    residents=deepcopy(list(self.active.values())) if detailed else []))
+         self.pass_active = False
+         self.last_eviction.clear()
+         self.speculative_seen.clear()
+diff --git a/residency/scheduler.py b/residency/scheduler.py
+index 34a7fab..f64925d 100644
+--- a/residency/scheduler.py
++++ b/residency/scheduler.py
+@@ -120,6 +120,21 @@ class ResidencyScheduler:
+     @measured_component('victim_selection_ns')
+     def _victim(self, *, mandatory):
+         self.metrics['victim_selection_calls'] += 1
++        if self.eviction_policy != 'belady':
++            # Fast path, same answer as the full minimum below: an unlocked,
++            # unprotected resident whose value is zero sorts before every other
++            # candidate, and among those the oldest touch wins. recency is kept
++            # oldest-first and its clock values are unique, so the first match
++            # is that minimum. Fall through to the full scan when none exists.
++            examined = 0
++            for key in self.cache.recency:
++                examined += 1
++                if key in self.locked or key in self.protected:
++                    continue
++                if key in self.selected and key[0] >= self.current:
++                    continue
++                self.metrics['victim_candidates_examined'] += examined
++                return key
+         candidates = set(self.cache.resident) - self.locked
+         if not mandatory:
+             candidates -= self.protected
+diff --git a/residency/transfer_lifecycle.py b/residency/transfer_lifecycle.py
+index e54ad54..ce55869 100644
+--- a/residency/transfer_lifecycle.py
++++ b/residency/transfer_lifecycle.py
+@@ -3,6 +3,7 @@ from __future__ import annotations
+ 
+ from . import execution_trace as xt
+ from collections import Counter
++import heapq
+ from dataclasses import dataclass, field
+ from enum import Enum
+ from typing import Protocol
+@@ -94,6 +95,14 @@ class TransferLifecycle:
+             raise ValueError('Positive reader bound required')
+         self._slots = [_Slot() for _ in range(capacity)]
+         self._resident = {}
++        # Capacity-independent bookkeeping (same decisions as full scans):
++        # _attention holds the only slot indices whose poll can change state
++        # (LOADING, RETIRING, has readers or a retained predecessor); _empty is
++        # a min-heap of EMPTY slot indices, so reserve still takes the lowest;
++        # _reader_total mirrors the summed reader records of every slot.
++        self._attention = set()
++        self._empty = list(range(capacity))
++        self._reader_total = 0
+         self._next_load = self._next_reader = 0
+         self.counts = Counter()
+         self._control = None
+@@ -115,6 +124,10 @@ class TransferLifecycle:
+     def resident(self):
+         return dict(self._resident)
+ 
++    def resident_handle(self, key):
++        """Current handle for one resident key, without copying the mapping."""
++        return self._resident[key]
++
+     def state(self, handle):
+         return self._slot(handle).state
+ 
+@@ -132,16 +145,20 @@ class TransferLifecycle:
+             return self._resident[key]
+         if victim is not None:
+             self.evict(victim)
+-        for index, slot in enumerate(self._slots):
+-            if slot.state == State.EMPTY:
+-                slot.generation += 1
+-                self._next_load += 1
+-                handle = LoadIdentity(key, index, slot.generation, self._next_load, origin, attribution)
+-                slot.handle, slot.state = handle, State.LOADING
+-                self._resident[key] = handle
+-                self.counts['reserved'] += 1
+-                if xt.active(): xt.transition(self, 'reserve', handle)
+-                return handle
++        while self._empty:
++            index = heapq.heappop(self._empty)
++            slot = self._slots[index]
++            if slot.state != State.EMPTY:
++                continue  # defensive: stale heap entry
++            slot.generation += 1
++            self._next_load += 1
++            handle = LoadIdentity(key, index, slot.generation, self._next_load, origin, attribution)
++            slot.handle, slot.state = handle, State.LOADING
++            self._resident[key] = handle
++            self._attention.add(index)
++            self.counts['reserved'] += 1
++            if xt.active(): xt.transition(self, 'reserve', handle)
++            return handle
+         raise WouldBlock('No physically reusable slot; poll/drain and retry')
+ 
+     def _records(self):
+@@ -183,6 +200,7 @@ class TransferLifecycle:
+                               origin, attribution)
+         self._slots[retiring.slot] = _Slot(generation=handle.generation, handle=handle,
+             state=State.LOADING, predecessor=old)
++        self._attention.add(retiring.slot)
+         self._resident[key] = handle
+         self.counts['reserved'] += 1
+         self.counts['ordered_replacements'] += 1
+@@ -220,7 +238,7 @@ class TransferLifecycle:
+             raise LifecycleError('Acquire requires READY or submitted LOADING')
+         if slot.state == State.LOADING and (not slot.submitted or establish_dependency is None):
+             raise WouldBlock('Transfer not ready')
+-        if sum(len(s.readers) for s in self._records()) >= self.max_readers:
++        if self._reader_total >= self.max_readers:
+             raise WouldBlock('Reader metadata bound reached')
+         if slot.state == State.LOADING:
+             # The backend establishes a GPU-side wait, not host completion.
+@@ -228,6 +246,8 @@ class TransferLifecycle:
+             self.counts['dependency_acquisitions'] += 1
+         self._next_reader += 1
+         slot.readers[self._next_reader] = None
++        self._reader_total += 1
++        self._attention.add(handle.slot)
+         if xt.active(): xt.transition(self, 'acquire', handle, safe_via_dependency=slot.state == State.LOADING, reader_id=self._next_reader)
+         self.counts['acquired'] += 1
+         return self._next_reader
+@@ -248,19 +268,32 @@ class TransferLifecycle:
+             raise WouldBlock('Execution acquisition not released')
+         self._resident.pop(handle.key)
+         slot.state = State.RETIRING
++        self._attention.add(handle.slot)
+         self.counts['evicted'] += 1
+         if xt.active(): xt.transition(self, 'evict', handle)
+         if reap:
+             self.poll()
+ 
+     def poll(self):
+-        for slot in self._slots:
++        # Slots outside _attention are EMPTY, or READY with no readers and no
++        # predecessor; polling those is a no-op, so visiting only _attention
++        # (in index order) is equivalent to the full scan.
++        if not self._attention:
++            return
++        for index in sorted(self._attention):
++            slot = self._slots[index]
+             if slot.predecessor is not None:
+                 self._poll_record(slot.predecessor)
+                 if slot.predecessor.state == State.EMPTY:
+                     slot.predecessor = None
+                     if xt.active(): xt.transition(self, 'predecessor_retired', slot.handle)
++            before = slot.state
+             self._poll_record(slot)
++            if slot.state == State.EMPTY and before != State.EMPTY:
++                heapq.heappush(self._empty, index)
++            if (slot.predecessor is None and not slot.readers
++                    and slot.state in (State.EMPTY, State.READY)):
++                self._attention.discard(index)
+ 
+     def _poll_record(self, slot):
+         if slot.state == State.EMPTY:
+@@ -285,6 +318,7 @@ class TransferLifecycle:
+                 if event.error is not None:
+                     raise LifecycleError('Reader failure: safe completion requires backend recovery')
+                 del slot.readers[reader]
++                self._reader_total -= 1
+                 if xt.active(): xt.transition(self, 'reader_completed', slot.handle, reader_id=reader)
+                 self.counts['readers_completed'] += 1
+         if (slot.state == State.RETIRING and not slot.readers and slot.predecessor is None

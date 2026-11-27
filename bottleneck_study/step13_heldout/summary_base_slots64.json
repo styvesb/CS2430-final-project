@@ -1,0 +1,38 @@
+{
+ "base_slots64|demand|96|cold": {
+  "n": 12,
+  "latency_ms": 34669.55163575,
+  "ttft_ms": 2142.11946825,
+  "ms_per_token": 342.39400025350875,
+  "loads": 42873,
+  "mandatory": 42873,
+  "speculative": 0,
+  "unused": 0,
+  "vs_demand": "",
+  "vs_ref": ""
+ },
+ "base_slots64|new_mlp|96|cold": {
+  "n": 12,
+  "latency_ms": 34210.840114666666,
+  "ttft_ms": 2142.6517085833334,
+  "ms_per_token": 337.55985216666664,
+  "loads": 44392.166666666664,
+  "mandatory": 25925.75,
+  "speculative": 18466.416666666668,
+  "unused": 2234.5833333333335,
+  "vs_demand": "0.986 [0.966,1.037] 11/12",
+  "vs_ref": ""
+ },
+ "base_slots64|oracle|96|cold": {
+  "n": 12,
+  "latency_ms": 32646.054198416667,
+  "ttft_ms": 2142.8443125,
+  "ms_per_token": 321.0863970877193,
+  "loads": 42064.25,
+  "mandatory": 23641,
+  "speculative": 18423.25,
+  "unused": 0,
+  "vs_demand": "0.942 [0.937,0.948] 12/12",
+  "vs_ref": ""
+ }
+}

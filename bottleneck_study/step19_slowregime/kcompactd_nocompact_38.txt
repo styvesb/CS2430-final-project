@@ -1,0 +1,26 @@
+== before 2026-11-23T14:15:26Z proactiveness 0
+kcompactd0      00:26:25
+pgmigrate_success 5980512
+pgmigrate_fail 355532727
+compact_migrate_scanned 414622775
+compact_free_scanned 399917859
+compact_isolated 368019156
+compact_stall 6084
+compact_fail 4008
+compact_success 2076
+compact_daemon_wake 3520
+compact_daemon_migrate_scanned 316139393
+compact_daemon_free_scanned 351449631
+== after 2026-11-23T14:21:39Z proactiveness 20
+kcompactd0      00:27:53
+pgmigrate_success 5989929
+pgmigrate_fail 370459667
+compact_migrate_scanned 429870314
+compact_free_scanned 400011849
+compact_isolated 382969243
+compact_stall 6134
+compact_fail 4009
+compact_success 2125
+compact_daemon_wake 3535
+compact_daemon_migrate_scanned 331361177
+compact_daemon_free_scanned 351539907

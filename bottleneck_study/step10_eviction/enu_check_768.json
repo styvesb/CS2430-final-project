@@ -1,0 +1,11 @@
+{
+ "residency": "/home/ubuntu/cs2430-bottleneck2/residency/__init__.py",
+ "slots": 768,
+ "gamma": 0.9,
+ "requests": 3,
+ "passes": 219,
+ "runtime_loads": 84720,
+ "simulated_loads": 84720,
+ "mismatching_passes": 0,
+ "loads_per_pass": 386.8493150684931
+}
