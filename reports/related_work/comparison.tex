@@ -1,0 +1,269 @@
+\documentclass[10pt]{article}
+
+% ============================================================
+% Packages
+% ============================================================
+
+\usepackage[landscape, margin=0.45in]{geometry}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{longtable}
+\usepackage{xcolor}
+\usepackage{hyperref}
+
+% ============================================================
+% Formatting
+% ============================================================
+
+\renewcommand{\arraystretch}{1.3}
+\setlength{\tabcolsep}{4pt}
+
+\newcommand{\cmark}{$\checkmark$}
+\newcommand{\xmark}{$\times$}
+\newcommand{\pmark}{$\sim$}   % partial
+
+% Column types: attribute label + four papers + our work.
+% Widths shrunk from 2.7/5.38cm so five content columns still fit the
+% landscape text width (~25.6cm including column padding).
+\newcolumntype{L}{>{\raggedright\arraybackslash\bfseries}p{2.4cm}}
+\newcolumntype{P}{>{\raggedright\arraybackslash}p{4.3cm}}
+
+\begin{document}
+
+% ============================================================
+% Title
+% ============================================================
+
+\begin{center}
+    {\Large\bfseries
+    Speculative Decoding + MoE Related Work Analysis
+    }
+
+    \vspace{0.5em}
+
+    Andrew Jing \qquad
+    Myriam Rahmoun \qquad
+    Styves Barros Miranda
+\end{center}
+
+\vspace{0.5em}
+
+% ============================================================
+% Main Comparison Table (transposed: papers are columns)
+% ============================================================
+
+\scriptsize
+
+\begin{longtable}{L P P P P P}
+
+\caption{Comparison of MoE offloading and speculative-decoding (SD) approaches, including our work (VPR).
+\cmark\ = yes, \xmark\ = no, \pmark\ = partially, N/A = not applicable.
+VPR results are from our midterm evaluation and are preliminary.}
+\label{tab:sd-moe-comparison} \\
+
+\toprule
+\textbf{Attribute} & \textbf{SP-MoE} (Chen et al., 2025) & \textbf{SeqMoE} (Wang et al., 2026) & \textbf{SPICE} (Lyu et al., 2026) & \textbf{EcoSpec} (Xie et al., 2026) & \textbf{VPR} (ours: Verify-Pass Residency) \\
+\midrule
+\endfirsthead
+
+\toprule
+\textbf{Attribute} & \textbf{SP-MoE} & \textbf{SeqMoE} & \textbf{SPICE} & \textbf{EcoSpec} & \textbf{VPR (ours)} \\
+\midrule
+\endhead
+
+\midrule
+\multicolumn{6}{r}{\emph{continued on next page}} \\
+\endfoot
+
+\bottomrule
+\endlastfoot
+
+% ------------------------------------------------------------
+Primary Goal &
+Hide CPU--GPU expert-loading latency by prefetching target-model experts during speculative drafting. &
+Approach full-load MoE decoding speed under limited GPU memory by maximizing expert hit rate and removing runtime overhead. &
+Keep offloaded MoE decoding off the PCIe critical path: speculative expert prefetching plus approximate (surrogate) or exact CPU-side recovery of misses. &
+Reduce expert-weight memory traffic during SD verification by choosing draft tokens whose experts overlap. &
+Test whether EAGLE-3 draft hidden states predict the experts the next verification pass needs, and use them to decide which experts are prefetched into, and kept in, a small GPU expert pool. \\
+\midrule
+
+Spec. Decoding Method &
+Standard draft--target SD; sequential, greedy drafting (1 draft token per iteration in main runs; 2--16 swept). &
+N/A; not an SD system. &
+N/A; not token-level SD. ``Speculative'' refers only to predicting future experts; the decoding trajectory is unchanged. &
+Tree-based SD: EAGLE-3 (Qwen3, GPT-OSS) and MTP (DeepSeek-V3.1); draft tree of depth 3, top-2 per step, $\gamma{=}4$ verified tokens. Also tested on top of GTO. &
+EAGLE-3 chain drafting in vLLM, $\gamma{=}2$ (3 positions verified per pass), greedy decoding. Measured acceptance 39\%. \\
+\midrule
+
+MoE Setting &
+Mixtral 8$\times$7B (draft: Mistral 7B); Phi-3.5-MoE (draft: Phi-mini-MoE); DeepSeek-V2-Lite (draft: DeepSeek-Lite-AWQ). RTX 3090 / 4090, A100-40GB. &
+Qwen3-30B-A3B-FP8; Qwen3.6-35B-A3B-BF16; GPT-OSS-120B-MXFP4; DeepSeek-V4-Flash. RTX 4090 / 5090, RTX PRO 6000. &
+DeepSeek-V2-Lite (BF16); Qwen2-57B-A14B (BF16 and Q5\_K\_M). RTX 4060 / 5090, A800. &
+DeepSeek-V3.1 (671B); Qwen3-235B-A22B; GPT-OSS-120B on 8$\times$H200. \textbf{No offloading}: all weights stay in HBM. &
+Qwen3-30B-A3B (BF16; 48 layers $\times$ 128 experts, top-8) with the AngelSlim EAGLE-3 draft; vLLM 0.32.0 on one L40S (48\,GB). All routed experts (54\,GiB) live in pinned host memory. \\
+\midrule
+
+Predicted Quantity &
+Target-model ``critical'' experts (top-$k$) per layer. &
+Future expert-activation probabilities for all experts in a layer group. &
+Top-$K$ routed experts of future layers for the current token, plus a confidence score. &
+Top-$K$ experts per MoE layer for each candidate draft token. &
+Per-layer \emph{union} of experts routed by all positions of the next verification pass, rejected candidates included ($Y\in\{0,1\}^{48\times128}$). \\
+\midrule
+
+Prediction Signal &
+Draft-model attention output at layer $l$, passed through the target model's layer-$l$ gate. &
+History of expert-activation states across a group of layers and past generation steps. &
+Current target hidden state at layer $l$, projected forward with target attention, target routers and LoRE surrogate experts. &
+The draft token and its context (embedded with the target model's embedding layer). &
+The EAGLE-3 draft's two 2048-d output hidden states, taken just before each draft token is sampled. No extra target computation. \\
+\midrule
+
+Prediction Granularity &
+Per layer, per draft token. &
+Multi-layer activation vector per generation step. Two predictors each cover half the layers. &
+Per layer, per token. &
+Per token, all MoE layers at once ($L \times E$ logits). &
+Per verification pass, all 48 layers at once ($48 \times 128$ scores); top-$K$ selected per layer. \\
+\midrule
+
+Prediction Horizon &
+Same layer of the upcoming verification pass (one SD iteration ahead), for layers $0..L$. &
+One generation step ahead for prefetching; 8-step recursive forecasts for caching. &
+Adaptive, within the current token: at least $H_{\min}$ layers ahead (set by PCIe vs.\ compute time), up to $H_{\max}$ while confidence stays $\geq \tau$. &
+Current verification step only (the candidate draft-tree nodes). &
+One verification pass ahead: the whole 48-layer pass is predicted before it starts. \\
+\midrule
+
+Predictor &
+Existing target-model gate; no separately trained predictor. &
+Trained Mamba2 seq2seq model (112--228\,MB total), trained on about 45K routing traces with ranking and KL losses plus scheduled sampling. &
+``Draft model'' built from target attention and routers plus per-expert low-rank (LoRE) surrogates fit offline on calibration traces. &
+Fine-tuned small LM (Qwen3-0.6B, or DeepSeek-R1-Distill-Qwen-1.5B for DeepSeek). Cross-entropy on routing traces; 80--93\% top-$K$ overlap. &
+Small trained head on draft states: closed-form Ridge ($\alpha{=}3162$) or MLP ($4096\!\to\!256\!\to\!6144$, BCE). Trained on 103K aligned passes from 1{,}463 prompts; split by prompt and topic family. \\
+\midrule
+
+Prediction Stage &
+During draft-model execution. &
+During target decoding, at trigger layers $L/2$ and $L$, every step; recursive rollout also every step. &
+During target decoding, at each layer. &
+After drafting, before target verification. &
+When a draft proposal completes, before verification. Scores are stored under the proposal's identity (request, positions, draft tokens) and consumed once by the matching pass. \\
+\midrule
+
+Prediction Used For &
+Speculative expert prefetching. &
+Prefetch scheduling and future-aware cache eviction. &
+Prefetching; confidence also decides whether a miss is approximated or recovered exactly. &
+Draft-token selection, not prefetching. &
+Prefetching and eviction protection (residency). \\
+\midrule
+
+Prefetch Timing &
+During drafting, before target verification. &
+One step ahead; transfers overlap ongoing inference and are re-selected after each completed copy. &
+Issued $H_{\min}$ or more layers ahead of use on a low-priority copy queue. &
+N/A; no prefetching. &
+During the verification pass: at layer $\ell$, predicted experts for layers $\ell..\ell{+}3$ are admitted earliest-deadline-first, then by score. \\
+\midrule
+
+Prefetch Scope &
+Layers $0..L$; fixed top-$k$ per layer ($k{=}1$ Mixtral, 2 Phi, 6 DeepSeek); experts already cached are skipped. &
+$k{+}3$ candidates per layer per prediction, filtered jointly by capacity and deadline. &
+Union of predicted top-$K$ sets over the lookahead horizon. &
+N/A. &
+Fixed top-$K{=}8$ per layer within a 4-layer lookahead window. \\
+\midrule
+
+Over-Prefetch Control &
+Cutoff layer $L$ from an analytical model constrained by GPU memory and compute/I/O timing. &
+Joint confidence- and deadline-aware selection (Job Sequencing with Deadlines via weighted matroid greedy + EDF). New prefetches pause while an on-demand miss load is in flight. &
+Confidence-based halting ($\tau$), $H_{\max}$ cap, and a bounded-depth low-priority copy queue. &
+N/A; the analogous control is the marginal-cost score that limits growth of the per-step expert union. &
+Limited: a prefetch may evict only an unprotected, lower-value resident, and the window is capped at 4 layers. No confidence threshold yet; cost-aware admission is planned. \\
+\midrule
+
+Residency / Eviction Policy &
+LRU queue with a fixed number of cached experts per layer; prefetched experts replace the least-recently-used ones. &
+Probabilistic Belady: evict the expert with the lowest discounted predicted activation probability over the next 8 steps ($\lambda{=}0.5$). One slot pool shared by all layers; slots in-flight or awaiting compute are protected. &
+GPU expert cache; eviction policy \emph{not specified} (512 slots in the energy experiment). &
+N/A; all weights stay in HBM. A per-step logical ``expert buffer'' tracks experts already covered by selected drafts. &
+One global pool of $S$ slots shared by all 48 layers ($S\in\{8,64\}$ so far). Predicted experts in the window are protected; victims are ranked by deadline and score, then LRU. A demand miss may evict any expert not in use by the executing group. Compared with demand+LRU, Oracle and Oracle+Belady. \\
+\midrule
+
+I/O Overlap Strategy &
+Asynchronous worker thread overlaps expert transfers with drafting; transfers are batched per layer. &
+Asynchronous host-initiated DMA for prefetches; GPU-initiated copies for misses; end-to-end CUDA Graph capture with no host--device synchronization. &
+Asynchronous prefetch overlaps compute. Exact misses use a high-priority stream to the GPU, or run on the CPU in parallel with copies and GPU compute. &
+N/A; it reduces HBM traffic rather than hiding transfers. &
+Asynchronous H2D copies on a dedicated CUDA stream, with event-ordered slot reuse. Little overlap in practice: copies overlapped other kernels for 60\,ms of 3.4\,s (CUPTI). \\
+\midrule
+
+Computation Location &
+GPU only; cached experts first, then on-demand loads. &
+GPU only, using fused MoE kernels via an expert$\rightarrow$slot table; the CPU only schedules prefetches. &
+Hybrid: GPU for hits and fetched experts, GPU for surrogate approximations, CPU for exact execution of some misses. &
+GPU only. &
+GPU only: vLLM's Triton fused-MoE kernel with expert IDs remapped to slot indices. Tokens run in groups when a layer's demand exceeds $S$. \\
+\midrule
+
+Runtime Adaptive &
+\xmark; cutoff fixed from offline profiling. &
+\cmark; transfer budget updated online by an EMA of observed capacity. &
+\cmark; the CPU/GPU split for misses uses current PCIe pressure and a per-layer cost table. &
+\xmark; fixed $\gamma$ and tree shape. The buffer only updates within a step. &
+\xmark; fixed $K$, lookahead and $S$. \\
+\midrule
+
+Confidence Adaptive &
+\xmark; fixed top-$k$. &
+\cmark; probabilities set prefetch priority and cache-retention scores. &
+\cmark; confidence sets lookahead depth and selects surrogate vs.\ exact recovery. &
+\cmark; score is cumulative draft probability divided by marginal new experts. &
+\pmark; scores order admission and eviction, but the prefetch count is a fixed top-8. A calibrated threshold is planned. \\
+\midrule
+
+Exact / Lossless &
+\cmark; standard SD verification. &
+\cmark. &
+\xmark; surrogate substitution costs 2.3--3.9 points on GSM8K and HumanEval. &
+\cmark; verification rule unchanged. &
+\cmark; routing and kernels unchanged. Cached expert blocks are bit-identical to fully resident execution, and identical output tokens and speculative work across all policies are enforced. \\
+\midrule
+
+Rejected-Draft Handling &
+No rejection-aware mechanism; prefetched experts may go unused. Acceptance rates are about 97\%, so this rarely matters in their setup. &
+N/A; no SD. &
+N/A; no SD. Mispredicted \emph{experts} are handled by surrogate substitution or exact CPU/GPU recovery. &
+Indirect: costly low-probability draft paths are dropped before verification, slightly shortening acceptance length. &
+Explicit: labels include experts used by rejected candidates, since the target evaluates them before rejecting them. Proposals must match the verified tokens and positions exactly; stale or mismatched predictions fall back to demand loading. \\
+\midrule
+
+Batch / Multi-Request &
+Batch size $=1$; larger batches left as future work. &
+Batch size 1 main; batch sizes 2 and 4 also evaluated, with gains growing with batch size. &
+Not reported (appears to be batch size 1). &
+Batch size 1 main; batch sizes 2, 4 and 8 in the appendix. At batch size 8, speculative decoding is slower than autoregressive decoding. &
+Batch size 1. Multi-request benchmarks are future work. \\
+\midrule
+
+Key Results &
+1.07--3.5$\times$ TPOT vs.\ SD-enabled baselines. &
+96.97\% hit rate and 80.22\% of full-load speed at 45\% expert residency. &
+Up to 3.12$\times$ TPOT vs.\ AdapMoE. &
+Up to 1.62$\times$ vs.\ autoregressive decoding (avg.\ 1.15--1.36$\times$ under greedy decoding, vs.\ 1.10--1.22$\times$ for baseline SD). &
+Offline: top-8 per layer covers 43\% of next-pass demand (7$\times$ random; 80\% of oracle occurrence coverage). Live: learned prefetch is 0.9--1.6\% \emph{slower} than demand at 64 slots and 7.0--7.4\% slower at 8 slots; even the Oracle gains at most 5\%. A prefetch costs about 88\% of a miss. \\
+\midrule
+
+Key Limitation &
+Sequential/greedy drafting; batch size $=1$; profile-derived cutoff. Needs draft hidden states compatible with target gates. Hit rate on Mixtral is lower than AdapMoE's (20.9\% vs.\ 42.1\%) despite lower TPOT. &
+Needs a model-specific predictor trained on routing traces; recursive forecasts accumulate error; prefill is not graph-captured. Full-load reference runs on vLLM while SeqMoE runs on Hugging Face Transformers. &
+Approximate (accuracy loss). Requires models with a shared expert. Key hyperparameters ($r$, $\tau$, $H_{\max}$) are unreported, and several reported numbers do not reconcile. Code not yet released. &
+Not an offloading system. Small gain on DeepSeek-V3.1 (+0.05$\times$). Predictor is trained and tested on splits of the same seven datasets. HBM traffic figures are estimates. Benefit fades at larger batch sizes. &
+No speedup yet. Only tiny pools tested (0.13--1\% of experts resident), where almost every access misses. Small benchmark (10 prompts, 24 tokens, cold cache, batch size 1). Not yet compared with recency and history baselines on the merged dataset. \\
+
+\end{longtable}
+
+\end{document}
