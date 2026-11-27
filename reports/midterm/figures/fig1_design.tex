@@ -1,0 +1,48 @@
+% Standalone source for Figure 1 (system design). Build: tectonic fig1_design.tex
+\documentclass[border=3pt]{standalone}
+\usepackage[T1]{fontenc}
+\usepackage{times}
+\usepackage{amsmath,amssymb,xcolor,tikz}
+\usetikzlibrary{arrows.meta,positioning,calc,fit,backgrounds}
+% Colorblind-safe palette (Okabe--Ito).
+\definecolor{cDemand}{HTML}{555555}
+\definecolor{cSixtyFour}{HTML}{0072B2}
+\definecolor{cEight}{HTML}{D55E00}
+\definecolor{cMand}{HTML}{56B4E9}
+\definecolor{cUsed}{HTML}{009E73}
+\definecolor{cUnused}{HTML}{E69F00}
+
+\begin{document}
+\begin{tikzpicture}[
+  font=\scriptsize,
+  box/.style={draw=black!70, rounded corners=2pt, align=center, inner sep=2pt,
+              text width=21mm, minimum height=9mm},
+  arr/.style={-{Stealth[length=1.6mm,width=1.3mm]}, semithick, black!80},
+  lab/.style={font=\tiny, inner sep=1.5pt, text=black!80},
+]
+% Draft side (runs before each verification pass)
+\node[box, fill=cUsed!14] (draft) at (0,0) {\textbf{EAGLE-3 draft}\\two 2048-dim\\hidden states};
+\node[box, fill=cUsed!14] (pred)  at (27mm,0) {\textbf{Predictor} (Ridge/MLP)\\$48{\times}128$ scores};
+\node[box, fill=cUsed!14] (mail)  at (54mm,0) {\textbf{Mailbox}\\keyed by\\proposal ID};
+\draw[arr] (draft) -- (pred);
+\draw[arr] (pred) -- (mail);
+
+% Target side (during the verification pass)
+\node[box, fill=cMand!16, minimum height=21mm] (moe) at (0,-26mm)
+  {\textbf{Target verify pass}\\[1pt]3 positions\\48 MoE layers};
+\node[box, fill=cMand!16] (sched) at (54mm,-20.5mm) {\textbf{Scheduler}\\top-8/layer, 4 ahead};
+\node[box, fill=cMand!16] (pool)  at (54mm,-31.5mm) {\textbf{GPU slot pool}\\$S$ experts (9\,MiB each)};
+\begin{scope}[on background layer]
+  \node[draw=black!45, dashed, rounded corners=3pt, inner sep=2mm, fit=(sched)(pool),
+        label={[lab, anchor=north east, inner sep=1.5pt, font=\tiny\itshape]south west:GPU expert cache}] (cache) {};
+\end{scope}
+\node[box, fill=cUnused!20, text width=30mm, minimum height=7mm, anchor=north east] (host) at ($(cache.south east)+(0,-6mm)$)
+  {\textbf{Pinned host memory}\\all 6{,}144 experts (54\,GiB)};
+
+\draw[arr] (mail) -- node[lab, left, align=right]{consumed once\\at pass start} (cache.north -| mail);
+\draw[arr] (moe.east |- sched) -- node[lab, above]{routed expert IDs} node[lab, below]{(demand)} (cache.west |- sched);
+\draw[arr] (cache.west |- pool) -- node[lab, above]{slot IDs} (moe.east |- pool);
+\draw[arr] (sched) -- (pool);
+\draw[arr, cEight, thick] (host.north -| pool) -- node[lab, right, text=cEight]{async H2D copies} (cache.south -| pool);
+\end{tikzpicture}
+\end{document}

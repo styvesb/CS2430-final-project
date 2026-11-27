@@ -1,0 +1,95 @@
+% Standalone source for Figure 2 (live-system evaluation).
+% Data: figures/*.dat from make_figure_data.py. Build from this directory: tectonic fig2_eval.tex
+\documentclass[border=3pt]{standalone}
+\usepackage[T1]{fontenc}
+\usepackage{times}
+\usepackage{amsmath,amssymb,xcolor,pgfplots}
+\pgfplotsset{compat=1.18}
+\usepgfplotslibrary{groupplots}
+% Colorblind-safe palette (Okabe--Ito).
+\definecolor{cDemand}{HTML}{555555}
+\definecolor{cSixtyFour}{HTML}{0072B2}
+\definecolor{cEight}{HTML}{D55E00}
+\definecolor{cMand}{HTML}{56B4E9}
+\definecolor{cUsed}{HTML}{009E73}
+\definecolor{cUnused}{HTML}{E69F00}
+
+\begin{document}
+\begin{tikzpicture}
+\begin{groupplot}[
+  group style={group size=3 by 1, horizontal sep=15mm},
+  height=52mm,
+  tick label style={font=\scriptsize},
+  label style={font=\scriptsize},
+  title style={font=\footnotesize, yshift=-1mm},
+  legend style={font=\scriptsize, draw=gray!40, fill=white, inner sep=1.5pt, row sep=-1pt},
+  legend cell align=left,
+]
+%--- (a) paired latency ratio
+\nextgroupplot[
+  width=55mm,
+  title={(a) Latency relative to demand},
+  ylabel={Paired latency ratio to demand},
+  xtick={0,1,2,3,4},
+  xticklabels={Ridge\\350,Ridge\\1463,MLP\\1463,Oracle,Oracle\\+Belady},
+  xticklabel style={align=center, font=\scriptsize},
+  xmin=-0.6, xmax=4.6, ymin=0.93, ymax=1.11,
+  ytick={0.94,0.96,0.98,1.00,1.02,1.04,1.06,1.08,1.10},
+  yticklabel style={/pgf/number format/fixed, /pgf/number format/fixed zerofill, /pgf/number format/precision=2},
+  ymajorgrids, grid style={gray!20},
+  legend pos=north east,
+]
+\addplot[cDemand, dashed, forget plot] coordinates {(-0.6,1) (4.6,1)};
+\node[font=\tiny, text=cDemand, anchor=north west] at (axis cs:-0.55,0.999) {demand $=1$};
+\addplot[only marks, mark=*, mark size=1.8pt, color=cSixtyFour,
+  error bars/.cd, y dir=both, y explicit, error bar style={thick}]
+  table[x expr=\thisrow{idx}-0.13, y=ratio64, y error plus=hi64, y error minus=lo64]{ratios.dat};
+\addlegendentry{64 slots}
+\addplot[only marks, mark=square*, mark size=1.7pt, color=cEight,
+  error bars/.cd, y dir=both, y explicit, error bar style={thick}]
+  table[x expr=\thisrow{idx}+0.13, y=ratio8, y error plus=hi8, y error minus=lo8]{ratios.dat};
+\addlegendentry{8 slots}
+%--- (b) loads per request
+\nextgroupplot[
+  width=62mm,
+  title={(b) Expert transfers per request},
+  ylabel={Expert loads per request ($\times10^3$)},
+  ybar stacked, bar width=4.4pt,
+  xtick={0,1,2,3,4,5,7,8,9,10,11,12},
+  xticklabels={D,R3,R14,M,O,OB,D,R3,R14,M,O,OB},
+  xticklabel style={font=\tiny},
+  xmin=-0.9, xmax=12.9, ymin=0, ymax=31,
+  ytick={0,5,10,15,20,25,30},
+  ymajorgrids, grid style={gray!20},
+  legend style={at={(0.02,0.98)}, anchor=north west},
+  clip=false,
+]
+\node[font=\scriptsize, anchor=north] at (axis cs:2.5,-2.6) {64 slots};
+\node[font=\scriptsize, anchor=north] at (axis cs:9.5,-2.6) {8 slots};
+\addplot[fill=cMand, draw=cMand!60!black] table[x=idx, y=mandatory]{loads.dat};
+\addlegendentry{demand miss}
+\addplot[fill=cUsed, draw=cUsed!60!black] table[x=idx, y=spec_used]{loads.dat};
+\addlegendentry{prefetch, used}
+\addplot[fill=cUnused, draw=cUnused!60!black] table[x=idx, y=spec_unused]{loads.dat};
+\addlegendentry{prefetch, unused}
+%--- (c) latency vs loads
+\nextgroupplot[
+  width=55mm,
+  title={(c) Latency tracks transfers},
+  xlabel={Expert loads per request ($\times10^3$)},
+  ylabel={End-to-end latency (s)},
+  xmin=7, xmax=32, ymin=4, ymax=32,
+  ymajorgrids, xmajorgrids, grid style={gray!20},
+  legend pos=north west,
+]
+\addplot[only marks, mark=o, mark size=1.1pt, color=cSixtyFour]
+  table[x=loads, y=latency_s]{scatter64.dat};
+\addlegendentry{64 slots: 0.78\,ms/load, $R^2{=}0.983$}
+\addplot[only marks, mark=square, mark size=1.0pt, color=cEight]
+  table[x=loads, y=latency_s]{scatter8.dat};
+\addlegendentry{8 slots: 0.85\,ms/load, $R^2{=}0.999$}
+\addplot[cSixtyFour, thick, domain=8.5:17.5, forget plot] {0.1108 + 0.7758*x};
+\addplot[cEight, thick, domain=17:31, forget plot] {-0.0211 + 0.8466*x};
+\end{groupplot}
+\end{tikzpicture}
+\end{document}

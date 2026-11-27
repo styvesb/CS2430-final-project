@@ -1,0 +1,66 @@
+{
+  "64": {
+    "ms_per_mandatory_load": 0.708850246389779,
+    "ms_per_prefetch_load": 0.6285593127891508,
+    "breakeven_misses_avoided_per_prefetch": 0.8867307530616583,
+    "policies": {
+      "old_ridge": {
+        "misses_avoided_per_prefetch": 0.8357612110825481,
+        "observed_pct": 1.5915970330329348,
+        "predicted_pct": 1.494614178611984
+      },
+      "new_ridge": {
+        "misses_avoided_per_prefetch": 0.8411138951162688,
+        "observed_pct": 1.4192801781576745,
+        "predicted_pct": 1.3372129638688832
+      },
+      "new_mlp": {
+        "misses_avoided_per_prefetch": 0.8482578320664353,
+        "observed_pct": 0.9421275384724594,
+        "predicted_pct": 1.128291291118365
+      },
+      "oracle": {
+        "misses_avoided_per_prefetch": 1.0423038728897718,
+        "observed_pct": -4.560072996558332,
+        "predicted_pct": -4.542128841415428
+      },
+      "belady": {
+        "misses_avoided_per_prefetch": 1.0586240098034927,
+        "observed_pct": -5.036104340895946,
+        "predicted_pct": -5.061030296392118
+      }
+    }
+  },
+  "8": {
+    "ms_per_mandatory_load": 0.7347744844337404,
+    "ms_per_prefetch_load": 0.6468389072595032,
+    "breakeven_misses_avoided_per_prefetch": 0.8803230391948008,
+    "policies": {
+      "old_ridge": {
+        "misses_avoided_per_prefetch": 0.4720951897018969,
+        "observed_pct": 6.904764021905566,
+        "predicted_pct": 6.909704060235953
+      },
+      "new_ridge": {
+        "misses_avoided_per_prefetch": 0.4715447154471539,
+        "observed_pct": 7.110042287516797,
+        "predicted_pct": 6.9190214407081045
+      },
+      "new_mlp": {
+        "misses_avoided_per_prefetch": 0.4827659214092135,
+        "observed_pct": 6.536207426382286,
+        "predicted_pct": 6.729090223391352
+      },
+      "oracle": {
+        "misses_avoided_per_prefetch": 0.7901422764227642,
+        "observed_pct": 1.509645341258602,
+        "predicted_pct": 1.5264083120618845
+      },
+      "belady": {
+        "misses_avoided_per_prefetch": 0.7901422764227642,
+        "observed_pct": 1.5499732713959713,
+        "predicted_pct": 1.5264083120618845
+      }
+    }
+  }
+}
