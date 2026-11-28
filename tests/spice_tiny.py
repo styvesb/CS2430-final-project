@@ -75,40 +75,45 @@ def make_collection(model, root, requests, seed=0, partial=True):
     """Synthetic raw collection + matching merged-dataset arrays.
 
     Each request: a random prompt, then verification passes [accepted token, draft, draft]
-    with 1-3 tokens accepted. Returns dataset dict(attempt_ids, prompt_ids, request_ids,
-    target_positions, routing, splits) with one row per full 3-token pass.
+    with 0-2 drafts accepted. Like vLLM's traces, recorded positions run ahead of the
+    true ones (the counter advances by the pass length, whatever is accepted).
+    Returns dataset dict(attempt_ids, prompt_ids, request_ids, target_positions =
+    recorded positions, routing, splits, true_positions) with one row per full pass.
     """
     rng = np.random.default_rng(seed)
     vocab = model.config.vocab_size
-    rows = {k: [] for k in ('attempt_ids', 'prompt_ids', 'request_ids', 'target_positions', 'routing', 'splits')}
+    keys = ('attempt_ids', 'prompt_ids', 'request_ids', 'target_positions', 'routing', 'splits', 'true_positions')
+    rows = {k: [] for k in keys}
     for r, split in enumerate(requests):
         prompt = rng.integers(0, vocab, rng.integers(4, 8)).tolist()
         sequence, passes = list(prompt), [(0, prompt, hf_routing(model, [], prompt))]
-        position = len(prompt)
+        recorded = len(prompt)
         for i in range(rng.integers(3, 6)):
             ids = [int(rng.integers(vocab))] + rng.integers(0, vocab, 2).tolist()
             if partial and i == 1:
                 ids = ids[:2]                       # a partial verification, not a dataset row
             routing = hf_routing(model, sequence, ids)
-            passes.append((position, ids, routing))
+            passes.append((recorded, ids, routing))
             if len(ids) == 3:
                 for key, value in (('attempt_ids', f'att{r:029d}'), ('prompt_ids', f'p{r}'),
-                                   ('request_ids', f'req{r}'), ('target_positions', position),
-                                   ('routing', routing), ('splits', split)):
+                                   ('request_ids', f'req{r}'), ('target_positions', recorded),
+                                   ('routing', routing), ('splits', split), ('true_positions', len(sequence))):
                     rows[key].append(value)
-            accept = int(rng.integers(1, len(ids) + 1))
-            sequence += ids[:accept]
-            position += accept
-        passes.append((position, [int(rng.integers(vocab))] + rng.integers(0, vocab, 2).tolist(), None))
-        passes[-1] = (position, passes[-1][1], hf_routing(model, sequence, passes[-1][1]))
-        write_attempt(root, f'p{r}', f'att{r:029d}', f'req{r}', prompt, passes)
+            accept = int(rng.integers(0, len(ids)))           # drafts accepted
+            sequence += ids[:accept + 1]
+            recorded += len(ids)
+        bonus = int(rng.integers(vocab))
+        ids = [bonus] + rng.integers(0, vocab, 2).tolist()
+        passes.append((recorded, ids, hf_routing(model, sequence, ids)))
+        sequence.append(bonus)
+        write_attempt(root, f'p{r}', f'att{r:029d}', f'req{r}', prompt, passes, sequence[len(prompt):])
     return {k: np.asarray(v) for k, v in rows.items()}
 
 
-def write_attempt(root, prompt_id, attempt_id, request_id, prompt, passes):
+def write_attempt(root, prompt_id, attempt_id, request_id, prompt, passes, outputs):
     """Raw collection layout: attempts/<prompt>/<attempt>/{raw_routing,draft_traces,result.json}.
 
-    passes: list of (position, input_ids, routing (len, L, k)); the first must be the prefill.
+    passes: list of (recorded position, input_ids, routing (len, L, k)); the first is the prefill.
     """
     directory = Path(root) / 'attempts' / prompt_id / attempt_id
     for sub in ('raw_routing', 'draft_traces'):
@@ -117,10 +122,6 @@ def write_attempt(root, prompt_id, attempt_id, request_id, prompt, passes):
         np.savez(directory / 'raw_routing' / f'step_{i:032x}.npz', request_ids=np.array([request_id]),
                  token_starts=np.array([position]), input_ids=np.asarray(ids, np.int64),
                  routing=np.asarray(routing, np.int32), query_start_loc=np.array([0, len(ids)]))
-    accepted = []
-    for (position, ids, _), (following, _, _) in zip(passes, passes[1:]):
-        accepted += list(ids[:following - position])
-    accepted.append(passes[-1][1][0])
     (directory / 'result.json').write_text(json.dumps(
-        {'prompt_token_ids': list(prompt), 'token_ids': [int(t) for t in accepted[len(prompt):]]}))
+        {'prompt_token_ids': list(prompt), 'token_ids': [int(t) for t in outputs]}))
     return directory

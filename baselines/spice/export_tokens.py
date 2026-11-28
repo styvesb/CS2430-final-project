@@ -8,16 +8,18 @@ CPU only, numpy only; run where the raw collections live (the collection instanc
                     ~/cs2430-project/experiments/vpr_overnight_20261106/collection \\
       --output experiments/spice_tokens_v1.npz
 
-For each dataset row (a full verification pass keyed by attempt and target
+For each dataset row (a full verification pass keyed by attempt and recorded
 position) it records the pass's 3 input tokens, including rejected draft
-tokens, which never appear in the final output. For each request it records
-the accepted token sequence (prompt + accepted outputs) rebuilt from the
-routing traces themselves, which gives every pass's context.
+tokens, which never appear in the final output, and the pass's TRUE position.
+The recorded `token_starts` (the dataset's `target_positions`) follow vLLM's
+scheduling counter and run ahead of the text after rejections, so true
+positions are recovered by replaying acceptance against result.json's final
+tokens (prompt + outputs), which are also saved as each request's context.
 
 Checks (any failure aborts unless noted):
-- the raw routing at each pass position equals the dataset's `routing` row;
-- the pass's first token equals the accepted token at that position;
-- the rebuilt sequence is a prefix of result.json's prompt + output tokens.
+- the raw routing at each pass equals the dataset's `routing` row;
+- every pass starts at the accepted token of the final sequence, in order;
+- the prefill trace equals the prompt.
 Output is small (a few MB) and written atomically; an existing file is never overwritten.
 """
 import argparse
@@ -53,22 +55,33 @@ def load_routes(attempt_dir):
     return routes
 
 
-def accepted_sequence(routes):
-    """Prompt + accepted tokens up to and including the last verification's first token."""
-    positions = sorted(routes)
-    sequence = list(routes[0][0])
-    if len(positions) > 1 and positions[1] != len(sequence):
-        raise ValueError('First verification does not follow the prefill')
-    for previous, current in zip(positions[1:], positions[2:]):
-        if len(sequence) != previous or not 1 <= current - previous <= len(routes[previous][0]):
-            raise ValueError('Gap in the accepted sequence')
-        sequence.extend(routes[previous][0][:current - previous])
-    if len(positions) > 1:
-        last = positions[-1]
-        if len(sequence) != last:
-            raise ValueError('Gap in the accepted sequence')
-        sequence.append(int(routes[last][0][0]))
-    return np.asarray(sequence, np.int64)
+def true_positions(routes, sequence):
+    """{recorded position: true position of the pass's first token} by replaying acceptance.
+
+    The traces' `token_starts` follow vLLM's scheduling counter, which runs ahead
+    of the text when drafts are rejected, so they are keys, not positions. The
+    true position comes from the final token sequence (prompt + outputs): each
+    pass starts at the accepted token, its drafts are accepted while they match
+    the sequence, and the next pass starts right after the last accepted token.
+    """
+    recorded = sorted(routes)
+    prompt = routes[recorded[0]][0]
+    if recorded[0] != 0 or not np.array_equal(sequence[:len(prompt)], prompt):
+        raise ValueError('Prefill trace does not match the prompt')
+    position, out = len(prompt), {}
+    for key in recorded[1:]:
+        ids = routes[key][0]
+        if position >= len(sequence):
+            break       # scheduled after the last returned token; such passes stay unresolved
+        if ids[0] != sequence[position]:
+            raise ValueError(f'Pass at recorded position {key} does not start at the accepted token')
+        out[key] = position
+        accepted = 0
+        while (accepted + 1 < len(ids) and position + accepted + 1 < len(sequence)
+               and ids[accepted + 1] == sequence[position + accepted + 1]):
+            accepted += 1
+        position += accepted + 1
+    return out
 
 
 def find_attempt(collections, prompt_id, attempt_id):
@@ -90,7 +103,8 @@ def export(dataset_path, collections, *, allow_missing=False, limit_requests=0):
     for row, attempt in enumerate(fields['attempt_ids'].tolist()):
         by_attempt.setdefault(attempt, []).append(row)
     rows, pass_tokens, request_index, sequences, kept, missing = [], [], [], [], [], []
-    stats = dict(result_json_checked=0, result_json_absent=0)
+    true_positions_of_rows = []
+    stats = dict(passes_shifted=0)
     for attempt in attempts:
         prompt = str(fields['prompt_ids'][by_attempt[attempt][0]])
         directory = find_attempt(collections, prompt, attempt)
@@ -98,26 +112,24 @@ def export(dataset_path, collections, *, allow_missing=False, limit_requests=0):
             missing.append(dict(prompt_id=prompt, attempt_id=attempt, rows=len(by_attempt[attempt])))
             continue
         routes = load_routes(directory)
-        sequence = accepted_sequence(routes)
         result = directory / 'result.json'
-        if result.exists():
-            r = json.loads(result.read_text())
-            full = np.asarray(list(r['prompt_token_ids']) + list(r['token_ids']), np.int64)
-            if len(full) < len(sequence) or not np.array_equal(full[:len(sequence)], sequence):
-                raise ValueError(f'Rebuilt sequence differs from result.json: {directory}')
-            stats['result_json_checked'] += 1
-        else:
-            stats['result_json_absent'] += 1
+        if not result.exists():
+            raise ValueError(f'No result.json (final tokens) in {directory}')
+        r = json.loads(result.read_text())
+        sequence = np.asarray(list(r['prompt_token_ids']) + list(r['token_ids']), np.int64)
+        position_of = true_positions(routes, sequence)
+        stats['passes_shifted'] += sum(k != v for k, v in position_of.items())
         index = len(kept)
         for row in by_attempt[attempt]:
-            position = int(fields['target_positions'][row])
-            if position not in routes:
-                raise ValueError(f'No raw trace at position {position}: {directory}')
-            ids, routing = routes[position]
+            recorded = int(fields['target_positions'][row])
+            if recorded not in routes:
+                raise ValueError(f'No raw trace at recorded position {recorded}: {directory}')
+            ids, routing = routes[recorded]
             if len(ids) != 3 or not np.array_equal(np.asarray(routing), fields['routing'][row]):
                 raise ValueError(f'Raw routing differs from dataset row {row}: {directory}')
-            if position >= len(sequence) or ids[0] != sequence[position]:
-                raise ValueError(f'Pass token differs from accepted sequence at {position}: {directory}')
+            if recorded not in position_of:
+                raise ValueError(f'Pass at recorded position {recorded} lies past the final output: {directory}')
+            true_positions_of_rows.append(position_of[recorded])
             rows.append(row)
             pass_tokens.append(ids)
             request_index.append(index)
@@ -128,7 +140,8 @@ def export(dataset_path, collections, *, allow_missing=False, limit_requests=0):
                          'pass every collection directory or --allow-missing')
     offsets = np.concatenate([[0], np.cumsum([len(s) for s in sequences])]).astype(np.int64)
     arrays = dict(rows=np.asarray(rows, np.int64), pass_tokens=np.asarray(pass_tokens, np.int64).reshape(-1, 3),
-                  pass_positions=fields['target_positions'][rows].astype(np.int64),
+                  pass_positions=np.asarray(true_positions_of_rows, np.int64),
+                  recorded_positions=fields['target_positions'][rows].astype(np.int64),
                   request_index=np.asarray(request_index, np.int64),
                   request_attempt_ids=np.asarray(kept), sequence_offsets=offsets,
                   sequence_tokens=np.concatenate(sequences) if sequences else np.zeros(0, np.int64))

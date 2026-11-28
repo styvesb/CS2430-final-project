@@ -73,11 +73,12 @@ class Phase1Tests(unittest.TestCase):
         tokens = np.load(self.root / 'tokens.npz')
         self.assertEqual(len(tokens['rows']), len(self.data['routing']))
         report = json.loads(str(tokens['report_json']))
-        self.assertEqual(report['result_json_checked'], report['requests'])
+        self.assertGreater(report['passes_shifted'], 0)     # recorded positions run ahead of true ones
         for entry, row in enumerate(tokens['rows']):
             r, p = tokens['request_index'][entry], tokens['pass_positions'][entry]
             sequence = tokens['sequence_tokens'][tokens['sequence_offsets'][r]:tokens['sequence_offsets'][r + 1]]
-            self.assertEqual(p, self.data['target_positions'][row])
+            self.assertEqual(p, self.data['true_positions'][row])
+            self.assertEqual(tokens['recorded_positions'][entry], self.data['target_positions'][row])
             self.assertEqual(tokens['pass_tokens'][entry][0], sequence[p])
         with self.assertRaises(SystemExit):   # never overwrite
             quiet(export_tokens.main, ['--dataset', str(self.root / 'data.npz'), '--collections',
