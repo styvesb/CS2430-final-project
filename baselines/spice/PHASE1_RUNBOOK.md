@@ -28,22 +28,23 @@ Expect `OK` (Phase 1 tests are skipped if `transformers` is missing).
 ```bash
 python -m baselines.spice.export_tokens --dataset $D \
     --collections ~/cs2430-project/experiments/workload_v2_full_500 \
-                  ~/cs2430-project/experiments/vpr_overnight_20261106/collection \
-    --output experiments/spice_tokens_v1.npz
+    --output experiments/spice_tokens_v1.npz --allow-missing
 ```
 It checks every pass's raw routing against the dataset and every rebuilt
-sequence against `result.json`. Expect `rows` = 114172 and 0 missing requests.
-If requests are missing, check whether other collection directories exist
-before using `--allow-missing`.
+sequence against `result.json`. Only the original 500-request run's raw traces
+are kept on the instance; it holds all 75 validation and 75 test requests and
+350 training requests. Expect `rows` = 36081, splits train 25297 / validation
+5409 / test 5375, and 1113 missing requests (the training-only extension run,
+whose raw traces were not kept).
 
 ## 2. Plan the collection (CPU, seconds)
 ```bash
 python -m baselines.spice.collect_states --model-dir $M --dataset $D \
     --tokens experiments/spice_tokens_v1.npz --output experiments/spice_states_v1 --plan-only
 ```
-Default selection: all 75 validation and 75 test requests plus 400 training
-requests (seed 2430). Expect roughly 39K passes and **~40 GB** of output; check
-`df -h` has room.
+Selection: all 75 validation and 75 test requests plus up to 400 training
+requests (seed 2430), so all 350 available ones. Expect 36,081 passes and
+**~35 GB** of output; check `df -h` has room.
 
 ## 3. Quick check on the real model (GPU, a few minutes)
 ```bash
@@ -92,5 +93,5 @@ choice is frozen.
 | `experiments/spice_draft_v1/{config,history}.json` and `best.pt` | ~800 MB | Training record and trained draft |
 | `experiments/spice_predictions_validation_v1.npz` | ~390 MB | Input to `evaluate.py --spice-predictions` |
 
-Keep `experiments/spice_states_v1/` (~40 GB) on the instance; it is needed for
+Keep `experiments/spice_states_v1/` (~35 GB) on the instance; it is needed for
 retraining and the test-split predictions.

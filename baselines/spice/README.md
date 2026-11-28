@@ -98,8 +98,10 @@ Adaptations from SPICE's released toy code (state them with results):
 - **Relative alignment loss** (MSE divided by the target state's mean square),
   because Qwen3's residual-stream scale changes by orders of magnitude across
   layers; `--align raw` gives SPICE's plain MSE.
-- **Training data subset**: 400 training requests by default (all validation
-  and test requests are collected).
+- **Training data subset**: only the original 500-request run's raw traces
+  survive, so SPICE trains on its 350 training requests (all 75 validation and
+  75 test requests are collected). Compare with our heads trained on the same
+  350 requests (`vpr_prediction_scaling_20261106_v2/350/`) as well as on all 1,463.
 - **Recomputed targets**: training targets come from our bf16 forward; the
   replay is scored against vLLM's recorded routing. `routing_check.json`
   reports how often the two agree.
