@@ -88,7 +88,7 @@ class AnchorRepeat:
     def __init__(self, prior, l_max=6):
         self.prior, self.l_max = prior, l_max
 
-    def predict(self, anchor, observed):
+    def predict(self, anchor, observed, row=None):
         observed = _observed(anchor, observed)
         depth = min(self.l_max, LAYERS - 1 - anchor)
         counts = np.zeros(EXPERTS, np.float32)
@@ -146,7 +146,7 @@ class Transition:
         raw = self.weight[:depth, anchor][:, observed].sum(axis=2) + self.bias[:depth, anchor][:, None]
         return np.clip(raw, 0, 1)
 
-    def predict(self, anchor, observed):
+    def predict(self, anchor, observed, row=None):
         p = self.presence(anchor, observed)
         confidence = np.sort(p, axis=-1)[..., -TOPK:].sum(axis=-1).mean(axis=1) / TOPK
         return p.sum(axis=1), confidence.astype(np.float32)
@@ -179,6 +179,36 @@ def anchor_repeat_batch_scores(routing, prior, horizon):
     scores = np.broadcast_to(prior.distribution, counts.shape).astype(np.float32)
     scores[:, horizon:] = counts[:, :LAYERS - horizon] + prior.tie_break()[horizon:].astype(np.float32)
     return scores
+
+
+class PrecomputedLayerAhead:
+    """Layer-ahead predictions computed elsewhere (SPICE draft, predict.py), indexed by local row.
+
+    scores (n, LAYERS-1, l_max, EXPERTS), confidence (n, LAYERS-1, l_max); the
+    anchor-a entry scores layers a+1 .. a+l_max.
+    """
+
+    def __init__(self, scores, confidence):
+        if scores.ndim != 4 or scores.shape[1:2] != (LAYERS - 1,) or scores.shape[3] != EXPERTS:
+            raise ValueError('scores must be (n, 47, l_max, 128)')
+        if confidence.shape != scores.shape[:3]:
+            raise ValueError('confidence must be (n, 47, l_max)')
+        self.scores, self.confidence, self.l_max = scores, confidence, scores.shape[2]
+
+    def predict(self, anchor, observed, row=None):
+        if row is None:
+            raise ValueError('Precomputed predictions need the pass row')
+        depth = min(self.l_max, LAYERS - 1 - anchor)
+        return (np.asarray(self.scores[row, anchor, :depth], np.float32),
+                np.asarray(self.confidence[row, anchor, :depth], np.float32))
+
+    def batch_scores(self, prior, horizon):
+        """(n, 48, 128) scores at a fixed horizon; layers < horizon use the prior."""
+        if not 1 <= horizon <= self.l_max:
+            raise ValueError('Horizon outside predicted range')
+        out = np.broadcast_to(prior.distribution, (len(self.scores), LAYERS, EXPERTS)).astype(np.float32)
+        out[:, horizon:] = self.scores[:, :LAYERS - horizon, horizon - 1]
+        return out
 
 
 def adaptive_depth(confidence, l_min, tau):

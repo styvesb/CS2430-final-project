@@ -130,7 +130,7 @@ def simulate(routing, segments, *, capacity, pass_scores=None, layer_ahead=None,
                 # The router output of `layer` exists before its experts run,
                 # so a target-side predictor may anchor here (causal).
                 if layer_ahead is not None and layer < LAYERS - 1:
-                    scores, confidence = layer_ahead.predict(layer, routing[row, :, layer])
+                    scores, confidence = layer_ahead.predict(layer, routing[row, :, layer], row=row)
                     keep = adaptive_depth(confidence, l_min, tau)
                     depths[keep] += 1
                     scheduler.set_layer_predictions(layer + 1, scores, keep)

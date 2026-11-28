@@ -78,12 +78,37 @@ Outputs: `config.json` (arguments, dataset and checkpoint hashes, commit),
 prefetch use, misses avoided per prefetch vs the 0.88 break-even, modeled time
 vs demand), `complete.json`.
 
-## Later phases (need approval for GPU work)
-1. **Collection**: save each layer's router input for ~20K passes (~0.56 MiB per
-   pass in FP16, ~11 GiB), split-preserving.
-2. **SPICE predictor**: frozen target routers + rank-16 LoRE surrogates +
-   routing-history context, route-KL + alignment losses, adaptive depth. Real
-   target attention needs the KV cache; start with a residual-plus-router rollout
-   and document it.
-3. **Live (optional)**: per-layer score updates in the runtime's prediction
-   handoff; only if Phase 2 wins offline.
+## Phases 1–2: real SPICE draft (code ready; GPU runs need approval)
+
+Step-by-step commands for the instance: [PHASE1_RUNBOOK.md](PHASE1_RUNBOOK.md).
+
+| File | Role | Where it runs |
+|---|---|---|
+| `export_tokens.py` | Each pass's exact 3 input tokens (including rejected drafts) and its context, from the raw collection traces; checked against the dataset's routing | CPU, where the raw traces are |
+| `qwen3.py` | Qwen3-MoE layer math, loaded one layer at a time from safetensors; matches Hugging Face's implementation (tested) | — |
+| `collect_states.py` | Teacher-forced target forward over every selected pass: states entering each layer, router logits, context K/V; reports agreement with vLLM's recorded routing | GPU (layer by layer, ~1.5 GB) |
+| `model.py`, `train.py` | SPICE draft: frozen target attention and routers, rank-16 LoRE surrogates, GRU routing history, route-KL + 0.1 × alignment, anchor-reinitialised rollouts; best checkpoint by validation Recall@8 | GPU |
+| `predict.py` | Layer-ahead scores and confidences for every pass and anchor, plus the draft's per-layer latency | GPU |
+| `evaluate.py --spice-predictions` | Adds `spice` and `mlp+spice` to the prediction metrics and the residency replay | CPU |
+
+Adaptations from SPICE's released toy code (state them with results):
+- **Real attention.** The rollout uses the target's attention over the true
+  context KV cache plus the pass's own predicted keys/values; SPICE's toy
+  target has per-token "attention" and no KV cache.
+- **Relative alignment loss** (MSE divided by the target state's mean square),
+  because Qwen3's residual-stream scale changes by orders of magnitude across
+  layers; `--align raw` gives SPICE's plain MSE.
+- **Training data subset**: 400 training requests by default (all validation
+  and test requests are collected).
+- **Recomputed targets**: training targets come from our bf16 forward; the
+  replay is scored against vLLM's recorded routing. `routing_check.json`
+  reports how often the two agree.
+- **Memory**: the surrogates (48 × 128 rank-16 up-projections, ~400 MB in
+  BF16, about 42 expert slots) must be charged against the slot budget when
+  comparing against our heads.
+
+Tests: `python -m unittest discover -s tests -p 'test_spice_phase1.py' -v`
+(needs `transformers` and `safetensors`; about 5 s).
+
+Later (optional): live per-layer score updates in the runtime's prediction
+handoff, only if SPICE wins offline.

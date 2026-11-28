@@ -30,8 +30,8 @@ import numpy as np
 from dataset_utils import history_links, load_dataset, request_segments, split_masks
 from prediction.scaling import Metrics, predictor_from_checkpoint, preprocess
 
-from .predictors import (AnchorRepeat, LayerPrior, Transition, anchor_repeat_batch_scores,
-                         occurrence_scores, oracle_scores, previous_pass_scores)
+from .predictors import (AnchorRepeat, LayerPrior, PrecomputedLayerAhead, Transition,
+                         anchor_repeat_batch_scores, occurrence_scores, oracle_scores, previous_pass_scores)
 from .simulate import simulate
 
 DATASET = 'experiments/vpr_merged_20261106_v1/eagle3_expert_demand_v3.npz'
@@ -41,7 +41,9 @@ CHECKPOINTS = dict(ridge=f'{SCALING}/1463/ridge_best.npz', mlp=f'{SCALING}/1463/
 RECORDED_VALIDATION_RECALL8 = dict(ridge=0.43463756710366025)
 POLICIES = ('demand', 'prior', 'previous_pass', 'ridge', 'mlp', 'oracle',
             'spice_repeat', 'spice_transition', 'mlp+transition')
-LAYER_AHEAD = {'spice_repeat': 'repeat', 'spice_transition': 'transition', 'mlp+transition': 'transition'}
+SPICE_POLICIES = ('spice', 'mlp+spice')     # need --spice-predictions (Phase 2 draft)
+LAYER_AHEAD = {'spice_repeat': 'repeat', 'spice_transition': 'transition', 'mlp+transition': 'transition',
+               'spice': 'spice', 'mlp+spice': 'spice'}
 
 
 def parse_args(argv=None):
@@ -49,7 +51,10 @@ def parse_args(argv=None):
     p.add_argument('--dataset', type=Path, default=Path(DATASET))
     p.add_argument('--split', choices=['validation', 'test'], default='validation')
     p.add_argument('--output', type=Path, required=True, help='New directory; never overwritten')
-    p.add_argument('--policies', default=','.join(POLICIES))
+    p.add_argument('--policies', default=None,
+                   help='Default: all Phase 0 policies, plus spice and mlp+spice when --spice-predictions is given')
+    p.add_argument('--spice-predictions', type=Path, default=None,
+                   help='predict.py output for this split (SPICE draft layer-ahead scores)')
     p.add_argument('--capacities', default='8,64,256')
     p.add_argument('--ridge-checkpoint', type=Path, default=Path(CHECKPOINTS['ridge']))
     p.add_argument('--mlp-checkpoint', type=Path, default=Path(CHECKPOINTS['mlp']))
@@ -69,9 +74,14 @@ def parse_args(argv=None):
     p.add_argument('--skip-residency', action='store_true')
     p.add_argument('--strict-families', action='store_true')
     args = p.parse_args(argv)
-    args.policies = [x for x in args.policies.split(',') if x]
+    if args.policies is None:
+        args.policies = list(POLICIES) + (list(SPICE_POLICIES) if args.spice_predictions else [])
+    else:
+        args.policies = [x for x in args.policies.split(',') if x]
+    if set(args.policies) & set(SPICE_POLICIES) and not args.spice_predictions:
+        p.error('spice policies need --spice-predictions')
     args.capacities = [int(x) for x in args.capacities.split(',') if x]
-    unknown = set(args.policies) - set(POLICIES)
+    unknown = set(args.policies) - set(POLICIES) - set(SPICE_POLICIES)
     if unknown:
         p.error(f'Unknown policies: {sorted(unknown)}')
     if any(c < 8 for c in args.capacities):
@@ -135,6 +145,21 @@ def evaluation_rows(data, evaluation, limit):
     return rows, [[local[int(g)] for g in s] for s in segments]
 
 
+def load_spice_predictions(path, rows, split):
+    """PrecomputedLayerAhead over the evaluation rows (local order); every row must be covered."""
+    with np.load(path, allow_pickle=False) as d:
+        report = json.loads(str(d['report_json']))
+        if report['split'] != split:
+            raise SystemExit(f"SPICE predictions are for {report['split']}, not {split}")
+        where = {int(g): i for i, g in enumerate(d['rows'])}
+        missing = [int(g) for g in rows if int(g) not in where]
+        if missing:
+            raise SystemExit(f'SPICE predictions miss {len(missing)} evaluation rows, e.g. {missing[:3]}')
+        order = np.asarray([where[int(g)] for g in rows])
+        draft = PrecomputedLayerAhead(d['scores'][order], d['confidence'][order])
+    return draft, dict(report, path=str(path), sha256=sha256(path))
+
+
 def draft_scores(checkpoint, x):
     fn, scaler = predictor_from_checkpoint(checkpoint)
     out = np.empty((len(x), 48, 128), np.float32)
@@ -164,7 +189,8 @@ def _job(policy, capacity, setting=None):
     import torch
     torch.set_num_threads(1)
     s = _SHARED
-    layer_ahead = {'repeat': s['repeat'], 'transition': s['transition']}.get(LAYER_AHEAD.get(policy))
+    layer_ahead = {'repeat': s['repeat'], 'transition': s['transition'],
+                   'spice': s.get('spice')}.get(LAYER_AHEAD.get(policy))
     start = time.perf_counter()
     result = simulate(s['routing'], s['segments'], capacity=capacity,
                       pass_scores=s['pass_scores'].get(policy), layer_ahead=layer_ahead,
@@ -202,12 +228,16 @@ def main(argv=None):
     checkpoints = {}
     for head in ('ridge', 'mlp'):
         path = getattr(args, f'{head}_checkpoint')
-        if head in args.policies or (head == 'mlp' and 'mlp+transition' in args.policies):
+        if head in args.policies or (head == 'mlp' and {'mlp+transition', 'mlp+spice'} & set(args.policies)):
             pass_scores[head] = draft_scores(path, data['X'][rows])
             checkpoints[head] = dict(path=str(path), sha256=sha256(path))
     pass_scores['spice_repeat'] = pass_scores['spice_transition'] = pass_scores['prior']
     if 'mlp' in pass_scores:
-        pass_scores['mlp+transition'] = pass_scores['mlp']
+        pass_scores['mlp+transition'] = pass_scores['mlp+spice'] = pass_scores['mlp']
+    spice_draft, spice_report = None, {}
+    if args.spice_predictions:
+        spice_draft, spice_report = load_spice_predictions(args.spice_predictions, rows, args.split)
+        pass_scores['spice'] = pass_scores['prior']     # SPICE's pass-start fallback, as for spice_transition
 
     # 1. Offline prediction quality.
     prediction = []
@@ -222,6 +252,12 @@ def main(argv=None):
             for first in (0, args.l_max):
                 prediction.append(dict(predictor=name, kind='layer-ahead (target side)', horizon=h,
                                        **metrics(scores, labels, routing, first)))
+    if spice_draft is not None:
+        for h in range(1, spice_draft.l_max + 1):
+            for first in (0, args.l_max):
+                prediction.append(dict(predictor='spice', kind='layer-ahead (target side, SPICE draft)',
+                                       horizon=h, **metrics(spice_draft.batch_scores(prior, h), labels,
+                                                            routing, first)))
     reproduction = {}
     if 'ridge' in pass_scores and args.split == 'validation' and not args.limit_requests:
         got = next(r['recall8'] for r in prediction if r['predictor'] == 'ridge' and r['layers'] == '0-47')
@@ -238,7 +274,7 @@ def main(argv=None):
                   git_commit=subprocess.run(['git', 'rev-parse', 'HEAD'], capture_output=True,
                                             text=True).stdout.strip(),
                   python=sys.version, platform=platform.platform(), numpy=np.__version__,
-                  reproduction=reproduction,
+                  reproduction=reproduction, spice_predictions=spice_report,
                   notes='Residency latency is the fitted midterm cost model, not a measurement.')
     write_json(args.output / 'config.json', config)
     write_json(args.output / 'prediction.json', prediction)
@@ -248,7 +284,7 @@ def main(argv=None):
     residency = []
     if not args.skip_residency:
         _SHARED.update(routing=routing, segments=segments, pass_scores=pass_scores,
-                       repeat=repeat, transition=transition, args=args)
+                       repeat=repeat, transition=transition, spice=spice_draft, args=args)
         settings = layer_ahead_settings(args)
         jobs = [(p, c, s) for c in args.capacities for p in args.policies
                 for s in (settings if p in LAYER_AHEAD else [None])]
