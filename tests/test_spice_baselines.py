@@ -202,6 +202,20 @@ class SimulatorTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'pass-start'):
             simulate(random_routing(1), [range(1)], capacity=8, layer_ahead=object())
 
+    def test_union_update_keeps_earlier_anchor_selections(self):
+        from baselines.spice.simulate import _store
+        low, high = np.arange(128, dtype=float)[None], -np.arange(128, dtype=float)[None]
+        for update, expected in (('replace', set(range(8))), ('union', set(range(8)) | set(range(120, 128)))):
+            scheduler = LayerAheadScheduler(ExpertCache(_store(64)))
+            scheduler.score_tie_rule, scheduler.update = 'expert_id', update
+            scheduler.begin_pass(np.zeros((48, 128)))
+            scheduler.set_layer_predictions(2, np.vstack([low, low]), keep=1)   # anchor 1: layer 2 -> 120..127
+            scheduler.prepare_layer(0); scheduler.finish_layer(0)
+            scheduler.set_layer_predictions(2, high, keep=1)                     # anchor 2: layer 2 -> 0..7
+            self.assertEqual({e for l, e in scheduler.selected if l == 2}, expected)
+            self.assertFalse({k for k in scheduler.selected if k[0] == 3})      # beyond keep, never selected
+            scheduler.abort_pass()
+
     def test_refuses_scheduler_environment_overrides(self):
         from unittest import mock
         with mock.patch.dict('os.environ', {'VPR_PREFETCH_LOOKAHEAD': '2'}):
@@ -275,6 +289,27 @@ class EvaluateCliTests(unittest.TestCase):
                 self.assertTrue((output / 'complete.json').exists())
                 with self.assertRaises(SystemExit):
                     evaluate.main(argv)
+
+    def test_sweep_runs_each_layer_ahead_setting(self):
+        import json, tempfile
+        from pathlib import Path
+        from unittest import mock
+        from baselines.spice import evaluate
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            dataset = root / 'data.npz'; dataset.write_bytes(b'placeholder')
+            output = root / 'out'
+            argv = ['--dataset', str(dataset), '--output', str(output), '--capacities', '8',
+                    '--workers', '1', '--policies', 'demand,spice_transition', '--tau', '0.3,0.7',
+                    '--l-min', '1,2', '--layer-update', 'replace,union', '--limit-requests', '1']
+            with mock.patch.object(evaluate, 'load_dataset', return_value=self._dataset()):
+                evaluate.main(argv)
+            residency = json.loads((output / 'residency.json').read_text())
+            swept = [r for r in residency if r['policy'] == 'spice_transition']
+            self.assertEqual(len(swept), 8)
+            self.assertEqual({(r['tau'], r['l_min'], r['update']) for r in swept},
+                             {(t, m, u) for t in (0.3, 0.7) for m in (1, 2) for u in ('replace', 'union')})
+            self.assertTrue(all('model_ms_vs_demand' in r for r in swept))
 
 
 if __name__ == '__main__':

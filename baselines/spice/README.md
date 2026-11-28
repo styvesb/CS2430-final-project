@@ -65,7 +65,9 @@ OPENBLAS_NUM_THREADS=4 .venv/bin/python -m baselines.spice.evaluate \
 Cost on validation (75 requests, 5,409 passes): the default run took 68
 minutes with 6 workers on an Apple-silicon laptop (prediction metrics a few
 minutes; residency 1.5–8 minutes per policy and capacity, slowest at S=256).
-`--capacities 1024` would take several hours. `--limit-requests N` gives a
+`--capacities 1024` would take several hours. Comma lists for `--tau`,
+`--l-min` and `--layer-update replace,union` sweep the layer-ahead policies
+(the 18-setting sweep at 64 and 256 slots took about 2 hours with 6 workers). `--limit-requests N` gives a
 quick subset. Pass `--dataset` if the merged dataset lives elsewhere. The script refuses to overwrite an output directory and
 aborts if the Ridge head's validation Recall@8 does not reproduce the scaling
 study (0.4346).

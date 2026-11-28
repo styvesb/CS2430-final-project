@@ -55,9 +55,13 @@ def parse_args(argv=None):
     p.add_argument('--mlp-checkpoint', type=Path, default=Path(CHECKPOINTS['mlp']))
     p.add_argument('--lookahead', type=int, default=4, help='Scheduler protection window (live: 4)')
     p.add_argument('--k', type=int, default=8, help='Predicted experts per layer (live: 8)')
-    p.add_argument('--l-min', type=int, default=2, help='SPICE minimum depth (their trace-eval default)')
+    p.add_argument('--l-min', default='2',
+                   help='SPICE minimum depth (their trace-eval default); comma list sweeps')
     p.add_argument('--l-max', type=int, default=6, help='SPICE maximum depth (their default)')
-    p.add_argument('--tau', type=float, default=0.7, help='SPICE confidence threshold (their default)')
+    p.add_argument('--tau', default='0.7', help='SPICE confidence threshold (their default); comma list sweeps')
+    p.add_argument('--layer-update', default='replace',
+                   help="Re-anchoring: 'replace' (published SPICE) or 'union' (keep earlier anchors' "
+                        'selections); comma list sweeps')
     p.add_argument('--alpha', type=float, default=1.0, help='Transition ridge strength')
     p.add_argument('--limit-requests', type=int, default=0,
                    help='Use only the first N evaluation requests (workload order); 0 = all')
@@ -72,9 +76,19 @@ def parse_args(argv=None):
         p.error(f'Unknown policies: {sorted(unknown)}')
     if any(c < 8 for c in args.capacities):
         p.error('Capacity must hold one token (>= 8)')
-    if not 1 <= args.l_min <= args.l_max:
+    args.l_min = [int(x) for x in args.l_min.split(',') if x]
+    args.tau = [float(x) for x in args.tau.split(',') if x]
+    args.layer_update = [x for x in args.layer_update.split(',') if x]
+    if not args.l_min or not all(1 <= m <= args.l_max for m in args.l_min):
         p.error('Need 1 <= l_min <= l_max')
+    if not args.tau or set(args.layer_update) - {'replace', 'union'} or not args.layer_update:
+        p.error("Need tau values and layer updates from {'replace', 'union'}")
     return args
+
+
+def layer_ahead_settings(args):
+    """Every (tau, l_min, update) combination; one simulation each per layer-ahead policy."""
+    return [dict(tau=t, l_min=m, update=u) for u in args.layer_update for m in args.l_min for t in args.tau]
 
 
 def sha256(path):
@@ -146,7 +160,7 @@ def metrics(scores, labels, routing, first_layer=0):
 _SHARED = {}
 
 
-def _job(policy, capacity):
+def _job(policy, capacity, setting=None):
     import torch
     torch.set_num_threads(1)
     s = _SHARED
@@ -154,9 +168,14 @@ def _job(policy, capacity):
     start = time.perf_counter()
     result = simulate(s['routing'], s['segments'], capacity=capacity,
                       pass_scores=s['pass_scores'].get(policy), layer_ahead=layer_ahead,
-                      lookahead=s['args'].lookahead, predicted_per_layer=s['args'].k,
-                      l_min=s['args'].l_min, tau=s['args'].tau)
-    return dict(policy=policy, seconds=time.perf_counter() - start, **result)
+                      lookahead=s['args'].lookahead, predicted_per_layer=s['args'].k, **(setting or {}))
+    return dict(policy=policy, **(setting or {}), seconds=time.perf_counter() - start, **result)
+
+
+def _label(r):
+    if 'tau' not in r:
+        return r['policy']
+    return f"{r['policy']}[tau={r['tau']},l_min={r['l_min']},{r['update']}]"
 
 
 def main(argv=None):
@@ -230,18 +249,20 @@ def main(argv=None):
     if not args.skip_residency:
         _SHARED.update(routing=routing, segments=segments, pass_scores=pass_scores,
                        repeat=repeat, transition=transition, args=args)
-        jobs = [(p, c) for c in args.capacities for p in args.policies]
+        settings = layer_ahead_settings(args)
+        jobs = [(p, c, s) for c in args.capacities for p in args.policies
+                for s in (settings if p in LAYER_AHEAD else [None])]
         context = multiprocessing.get_context('fork') if 'fork' in multiprocessing.get_all_start_methods() else None
         if args.workers > 1 and context is not None:
             with ProcessPoolExecutor(args.workers, mp_context=context) as pool:
-                futures = [pool.submit(_job, p, c) for p, c in jobs]
+                futures = [pool.submit(_job, *job) for job in jobs]
                 for future in futures:
                     residency.append(future.result())
                     r = residency[-1]
-                    print(f"S={r['capacity']} {r['policy']}: loads/pass {r['loads_per_pass']:.1f}, "
+                    print(f"S={r['capacity']} {_label(r)}: loads/pass {r['loads_per_pass']:.1f}, "
                           f"hit {r['hit_rate']:.3f}, {r['seconds']:.0f}s", flush=True)
         else:
-            residency = [_job(p, c) for p, c in jobs]
+            residency = [_job(*job) for job in jobs]
         for r in residency:
             demand = next((d for d in residency if d['policy'] == 'demand' and d['capacity'] == r['capacity']), None)
             if demand:

@@ -88,6 +88,45 @@ Demand loading costs 603 ms per pass at 8 slots and 556 ms at 64 or more.
 | SPICE-style transition | 62% | 0.62 |
 | Previous pass | 64% | 0.67 |
 
+### Tuning the SPICE side (`experiments/spice_phase0_sweep_validation_v1/`)
+
+Swept τ ∈ {0.3, 0.5, 0.7} × l_min ∈ {1, 2, 4} × re-anchoring ∈ {replace
+(published), union (keep earlier anchors' selections, so issued prefetches
+are never abandoned)} at 64 and 256 slots; demand and Ridge rerun alongside.
+Run on the code after merging `origin/andrew`; the published setting and
+Ridge reproduce the v1 numbers exactly (1.183 / 1.096 and 0.983 / 0.912).
+
+| Modeled time vs demand | 64 slots | 256 slots |
+|---|---:|---:|
+| Ridge (ours) | **0.983** | **0.912** |
+| Best SPICE-style: τ = 0.7, l_min = 1 (depth ≈ 1) | 1.060 | 1.054 |
+| Published setting: τ = 0.7, l_min = 2, replace | 1.183 | 1.096 |
+| Same, union | 1.101 | 1.096 |
+| Widest coverage: τ = 0.3, union (depth ≈ 5.7) | 1.371 | 1.209 |
+
+- **No setting beats demand loading.** The best one predicts only one layer
+  ahead; looking further raises the hit rate (up to 0.64, vs Ridge's 0.44)
+  but each extra prefetch is less likely to be used. Even at depth 1, 78% of
+  prefetches are used, below the 0.88 needed to pay for themselves; Ridge
+  uses 88–89%.
+- **Union re-anchoring helps when slots are scarce** (64 slots: 1.183 →
+  1.101) and does not matter at 256.
+- **The ranking depends on the prefetch cost.** Recomputing from the same
+  counts with cheaper prefetches (as if transfers partly overlapped
+  compute):
+
+  | Prefetch cost (× measured) | 1.0 | 0.5 | 0.25 | 0 |
+  |---|---:|---:|---:|---:|
+  | Ridge, 64 slots | 0.983 | 0.774 | 0.670 | 0.565 |
+  | Best SPICE-style, 64 slots | 1.060 | 0.796 | **0.606** | **0.365** |
+
+  Below about a third of the measured cost, broad target-side coverage
+  wins. This count-based model ignores **lead time**, though: a one-layer
+  lookahead leaves one layer's compute to hide about 16 copies of about
+  0.7 ms each, while whole-pass prediction can start copies a pass earlier.
+  Settling this needs a timing-aware replay (transfer queue plus per-layer
+  compute times), not a lower coefficient.
+
 ## Findings
 
 1. **Draft-side prediction is more accurate than routing-only target-side
@@ -122,18 +161,26 @@ Demand loading costs 603 ms per pass at 8 slots and 556 ms at 64 or more.
   recorded passes; prefill passes are not replayed.
 - **The SPICE-style predictor is a lower bound for SPICE.** It sees only the
   routed expert IDs, not hidden states, frozen routers or LoRE surrogates.
-- **The SPICE side is untuned.** τ and l_min use the paper's defaults,
-  while our heads' Ridge α and MLP epoch were chosen on this same validation
-  split in the scaling study, so our validation numbers are slightly
-  optimistic. The test split settles this.
+- **Tuning on validation, both sides.** The SPICE-style settings were swept
+  on validation, as were our heads' Ridge α and MLP epoch in the scaling
+  study, so all validation numbers are slightly optimistic. The test split
+  settles this.
+- **Prefetch cost is fixed, not timed.** Conclusions about overlap need the
+  timing-aware replay above.
 - **Validation only.** The test split stays unused until choices are frozen.
 
 ## Next steps
 
-1. **Tune the SPICE side fairly (CPU, about an hour).** Sweep τ ∈ {0.3, 0.5,
-   0.7} and l_min ∈ {1, 2, 4} at 64 and 256 slots on validation.
+1. **Timing-aware replay (CPU).** Model the single FIFO copy stream (about
+   0.7 ms per expert) and per-layer compute time, so lead time decides
+   whether a prefetch arrives in time. This is what decides draft-side vs
+   target-side once transfers overlap compute.
 2. **Phase 1 (GPU, needs approval).** Record each layer's router input for
    about 20K passes (about 11 GiB in FP16), keeping the existing splits.
+   The dataset has no token IDs, but collection decoded greedily
+   (temperature 0), so outputs can be regenerated and run through the
+   target in one forward pass. Recomputed routing must match the recorded
+   `routing` before a row is used.
 3. **Phase 2.** Train the hidden-state SPICE predictor (frozen routers, rank-16
    LoRE surrogates, routing-history context) and rerun this comparison,
    charging surrogate memory against the slot budget.

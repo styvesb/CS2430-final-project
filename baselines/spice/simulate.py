@@ -31,13 +31,27 @@ COST_MODEL_MS = {8: (0.7347744844337404, 0.6468389072595032),
 
 
 class LayerAheadScheduler(ResidencyScheduler):
-    """Live scheduler plus causal per-layer score replacement (SPICE re-anchoring)."""
+    """Live scheduler plus causal per-layer score replacement (SPICE re-anchoring).
+
+    update='replace' (SPICE as published): each re-anchoring replaces a layer's
+    selection, so experts chosen by an earlier anchor lose protection.
+    update='union': experts chosen by any earlier anchor in this pass stay
+    selected, so a prefetch already issued is never abandoned (up to
+    l_max * K selected experts per layer). Pass-start selections are replaced
+    in both modes.
+    """
+
+    update = 'replace'
+
+    def begin_pass(self, *args, **kwargs):
+        self._ahead = {}
+        return super().begin_pass(*args, **kwargs)
 
     def set_layer_predictions(self, first_layer, scores, keep):
-        """Replace rows first_layer..; only the first `keep` rows stay selected.
+        """Replace rows first_layer..; only the first `keep` rows get a new selection.
 
-        Rows beyond `keep` (past SPICE's confident depth) lose their selection,
-        so no prefetch is issued or protected for them until re-anchored.
+        Rows beyond `keep` (past SPICE's confident depth) get no new selection;
+        with update='replace' they lose any previous one until re-anchored.
         """
         scores = np.asarray(scores, dtype=np.float64)
         if getattr(self, 'scores', None) is None:
@@ -48,13 +62,18 @@ class LayerAheadScheduler(ResidencyScheduler):
             raise ValueError('Invalid score rows')
         if not np.isfinite(scores).all() or not 0 <= keep <= len(scores):
             raise ValueError('Invalid scores or keep')
+        if self.update not in ('replace', 'union'):
+            raise ValueError("update must be 'replace' or 'union'")
         for offset, row in enumerate(scores):
             layer = first_layer + offset
             self.scores[layer] = row
             self.selected -= {(layer, e) for e in range(self.experts)}
+            chosen = self._ahead.get(layer, set()) if self.update == 'union' else set()
             if offset < keep:
                 ranked = sorted(range(self.experts), key=lambda e: (-row[e], e))
-                self.selected.update((layer, e) for e in ranked[:self.predicted_per_layer])
+                chosen = chosen | set(ranked[:self.predicted_per_layer])
+            self._ahead[layer] = chosen
+            self.selected.update((layer, e) for e in chosen)
 
 
 def token_groups(rows, capacity):
@@ -78,7 +97,7 @@ def _store(capacity):
 
 
 def simulate(routing, segments, *, capacity, pass_scores=None, layer_ahead=None,
-             lookahead=4, predicted_per_layer=8, l_min=2, tau=0.7):
+             lookahead=4, predicted_per_layer=8, l_min=2, tau=0.7, update='replace'):
     """Replay passes; return load/hit counts summed over all segments.
 
     routing: (n, 3, 48, 8). segments: iterables of row indices; each starts cold.
@@ -103,6 +122,7 @@ def simulate(routing, segments, *, capacity, pass_scores=None, layer_ahead=None,
         scheduler = LayerAheadScheduler(cache, layers=LAYERS, experts=EXPERTS, lookahead=lookahead,
                                         predicted_per_layer=predicted_per_layer)
         scheduler.score_tie_rule = 'expert_id'
+        scheduler.update = update
         for row in segment:
             scheduler.begin_pass(None if pass_scores is None else pass_scores[row])
             for layer in range(LAYERS):
