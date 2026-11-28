@@ -71,8 +71,11 @@ def true_positions(routes, sequence):
     position, out = len(prompt), {}
     for key in recorded[1:]:
         ids = routes[key][0]
-        if position >= len(sequence):
-            break       # scheduled after the last returned token; such passes stay unresolved
+        if position == len(sequence):
+            out[key] = position     # ran after the output budget was hit: its first token was
+            break                   # computed but not returned; its whole context is known
+        if position > len(sequence):
+            break
         if ids[0] != sequence[position]:
             raise ValueError(f'Pass at recorded position {key} does not start at the accepted token')
         out[key] = position

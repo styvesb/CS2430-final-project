@@ -79,7 +79,10 @@ class Phase1Tests(unittest.TestCase):
             sequence = tokens['sequence_tokens'][tokens['sequence_offsets'][r]:tokens['sequence_offsets'][r + 1]]
             self.assertEqual(p, self.data['true_positions'][row])
             self.assertEqual(tokens['recorded_positions'][entry], self.data['target_positions'][row])
-            self.assertEqual(tokens['pass_tokens'][entry][0], sequence[p])
+            if p < len(sequence):       # the last pass may start one past the returned tokens
+                self.assertEqual(tokens['pass_tokens'][entry][0], sequence[p])
+            else:
+                self.assertEqual(p, len(sequence))
         with self.assertRaises(SystemExit):   # never overwrite
             quiet(export_tokens.main, ['--dataset', str(self.root / 'data.npz'), '--collections',
                                        str(self.root / 'coll'), '--output', str(self.root / 'tokens.npz')])

@@ -105,6 +105,13 @@ def make_collection(model, root, requests, seed=0, partial=True):
         bonus = int(rng.integers(vocab))
         ids = [bonus] + rng.integers(0, vocab, 2).tolist()
         passes.append((recorded, ids, hf_routing(model, sequence, ids)))
+        if r % 2:   # odd requests: the final pass ran after the budget, its first token not returned
+            write_attempt(root, f'p{r}', f'att{r:029d}', f'req{r}', prompt, passes, sequence[len(prompt):])
+            for key, value in (('attempt_ids', f'att{r:029d}'), ('prompt_ids', f'p{r}'),
+                               ('request_ids', f'req{r}'), ('target_positions', recorded),
+                               ('routing', passes[-1][2]), ('splits', split), ('true_positions', len(sequence))):
+                rows[key].append(value)
+            continue
         sequence.append(bonus)
         write_attempt(root, f'p{r}', f'att{r:029d}', f'req{r}', prompt, passes, sequence[len(prompt):])
     return {k: np.asarray(v) for k, v in rows.items()}
