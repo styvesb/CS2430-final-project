@@ -1,6 +1,5 @@
 """Build a traceable evidence package, not a written midterm report. CPU only."""
 import argparse
-from collections import defaultdict
 import csv
 import hashlib
 import json
@@ -115,8 +114,6 @@ def build(benchmark,output):
         for line_number,line in enumerate(path.read_text().splitlines(),1):
             r=json.loads(line);e=r['diagnostics']['measurement']['execution'];s=e['scheduler'];tracking=e['load_lifecycle']['counts']
             timing=r['timing'];pred=r['diagnostics']['measurement'].get('prediction',{}).get('stats',{})
-            events=timing['delivery_events'];first_count=events[0]['cumulative_tokens'] if events else 0
-            delivered=timing['output_tokens']-first_count
             tpot=delivery_tpot_ms(timing)
             row=dict(slots=slots,mode=r['mode'],prompt_id=r['prompt_id'],repeat=r['repeat'],complete_matrix=complete,
                      latency_ms=timing['request_latency_ms'],ttft_ms=timing['ttft_ms'],

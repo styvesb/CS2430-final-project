@@ -245,7 +245,7 @@ c.execute(run, rows[:1], FakeTokenizer(), AbruptExit)
         self.assertFalse(self.run_dir.exists())
 
     def test_incompatible_resume_and_existing_data_refused(self):
-        run = self.run_object()
+        self.run_object()
         original = (self.run_dir / "manifest.json").read_bytes()
         for key, value in [("settings", collector.inference_settings(99)), ("extra_provenance", "changed")]:
             config = copy.deepcopy(self.config)

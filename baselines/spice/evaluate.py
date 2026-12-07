@@ -31,7 +31,7 @@ from dataset_utils import history_links, load_dataset, request_segments, split_m
 from prediction.scaling import Metrics, predictor_from_checkpoint, preprocess
 
 from .predictors import (AnchorRepeat, LayerPrior, PrecomputedLayerAhead, Transition,
-                         anchor_repeat_batch_scores, occurrence_scores, oracle_scores, previous_pass_scores)
+                         anchor_repeat_batch_scores, oracle_scores, previous_pass_scores)
 from .simulate import simulate
 
 DATASET = 'experiments/vpr_merged_20261106_v1/eagle3_expert_demand_v3.npz'

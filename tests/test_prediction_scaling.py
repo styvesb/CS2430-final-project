@@ -11,7 +11,7 @@ from sklearn.preprocessing import StandardScaler
 from threadpoolctl import threadpool_limits
 from prediction.scaling import (Metrics, RidgePath, alpha_search, occurrence_counts,
                                predictor_from_checkpoint, preprocess, ridge_statistics,
-                               score_key, subset_ids, topk)
+                               subset_ids, topk)
 from residency.oracle import ranked_scores
 
 

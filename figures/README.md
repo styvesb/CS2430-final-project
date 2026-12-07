@@ -17,11 +17,11 @@ green = oracle, grey = other baselines.
 | `09_latency_vs_loads` | Latency is linear in expert loads | `reports/midterm/figures` |
 | `10_midterm_live_latency` | Midterm live latency ratios, 64 and 8 slots | `reports/midterm/figures` |
 | `11_midterm_loads_breakdown` | Misses, used and wasted prefetches | `reports/midterm/figures` |
-| `12_latency_vs_cache_size` | No-prediction latency, 8–3,968 slots | `bottleneck_study/README.md` |
-| `13_prefetch_gain_vs_cache_size` | MLP and oracle prefetch vs. cache size | `bottleneck_study/README.md` |
-| `14_prefetch_budget` | Prefetch budget sweep | `bottleneck_study/README.md` |
-| `15_where_time_goes` | Stall / management / compute per request | `bottleneck_study/step35_loaded_page` |
-| `15b_prefetch_fate` | Share of prefetches used, by cache size | `bottleneck_study/step35_loaded_page` |
+| `12_latency_vs_cache_size` | No-prediction latency, 8–3,968 slots | `docs/results/bottleneck_study.md` |
+| `13_prefetch_gain_vs_cache_size` | MLP and oracle prefetch vs. cache size | `docs/results/bottleneck_study.md` |
+| `14_prefetch_budget` | Prefetch budget sweep | `docs/results/bottleneck_study.md` |
+| `15_where_time_goes` | Stall / management / compute per request | `bottleneck_study/step35_loaded_page` (local data) |
+| `15b_prefetch_fate` | Share of prefetches used, by cache size | `bottleneck_study/step35_loaded_page` (local data) |
 | `16_spice_architecture` | SPICE draft structure | Diagram |
 | `17_spice_recall_by_horizon` | Recall@8 vs. layers ahead | SPICE Phase 0/2 runs |
 | `18_spice_vs_vpr_replay` | Modeled time vs. demand, incl. equal memory | SPICE Phase 2 runs |
@@ -29,8 +29,8 @@ green = oracle, grey = other baselines.
 | `20_prefetch_cost_sensitivity` | Result vs. assumed prefetch cost | SPICE Phase 0/2 runs |
 | `21_spice_training_curve` | SPICE validation accuracy over training | `spice_instance_artifacts_v1` |
 | `22_routing_agreement` | Recomputed vs. vLLM routing per layer | `spice_instance_artifacts_v1` |
-| `23_speculation_depth` | Latency vs. draft depth | `bottleneck_study/README.md` |
-| `24_runtime_ladder` | Stacked runtime prototypes | `bottleneck_study/README.md` |
+| `23_speculation_depth` | Latency vs. draft depth | `docs/results/bottleneck_study.md` |
+| `24_runtime_ladder` | Stacked runtime prototypes | `docs/results/bottleneck_study.md` |
 
-Numbers copied by hand from `bottleneck_study/README.md` are marked in the script with the
+Numbers copied by hand from `docs/results/bottleneck_study.md` are marked in the script with the
 table they come from. SPICE results are validation-split trace replays with modeled time.

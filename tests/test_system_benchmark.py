@@ -108,7 +108,7 @@ class SystemTests(unittest.TestCase):
         for capacity in (8,64):
             validate_live_configuration(capacity,48,8)
             keys=[(0,i) for i in range(capacity+16)]
-            future=FutureAccessIndex([set(rng.choice(len(keys),8,replace=False).tolist()) for _ in range(6)])
+            FutureAccessIndex([set(rng.choice(len(keys),8,replace=False).tolist()) for _ in range(6)])
             # Separate arbitrary keys exercise deterministic distance/LRU ties.
             index=FutureAccessIndex([{key for key in keys[:8]},set(keys[-8:]),set(keys[8:16])])
             resident=set(keys[:capacity]);locked=set(keys[:2]);protected=set(keys[2:4]);recency={key:i for i,key in enumerate(keys)}

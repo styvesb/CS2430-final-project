@@ -6,7 +6,6 @@ from residency.cache import TorchExpertStore,ExpertCache
 from residency.scheduler import ResidencyScheduler
 from residency.cuda_transfer import TransferBackend
 from residency.execution import execute_routed
-from residency.measurement import audit_accounting
 
 class CPUBackend(TransferBackend):
     def load(self,key,origin,attribution,*,victim=None,retiring=None):

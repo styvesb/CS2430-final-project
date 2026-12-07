@@ -74,7 +74,6 @@ class Batch:
 
     def __init__(self, store, request, idx, anchor, steps, device, dtype):
         idx = np.sort(np.asarray(idx))
-        cfg = store.config
         positions = torch.from_numpy(store.passes[idx, 3])
         self.anchor, self.steps, self.idx = anchor, steps, idx
         self.positions = (positions[:, None] + torch.arange(3)).to(device)

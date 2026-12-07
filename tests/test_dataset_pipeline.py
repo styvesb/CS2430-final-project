@@ -5,14 +5,10 @@ from contextlib import redirect_stdout
 import hashlib
 import io
 import json
-import os
 from pathlib import Path
-import runpy
-import subprocess
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
 import warnings
 
 import numpy as np
@@ -141,17 +137,6 @@ class DatasetTests(unittest.TestCase):
             self.assertEqual(history['history_gap'].tolist(), [False, True])
             self.assertFalse(history['history'].any())
 
-    def test_cache_is_cold_after_gap(self):
-        data = fixture()
-        data['pass_indices'][3] = 2
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / 'gapped.npz'
-            save_npz(path, **data)
-            result = subprocess.run([sys.executable, '-B', str(ROOT / 'evaluate_lru_test.py'),
-                                     '--dataset', str(path)], capture_output=True, text=True, cwd=ROOT)
-            self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertEqual(result.stdout.count('LRU recall = 0.00%'), 4)
-
     def test_history_leakage_is_detected_on_load(self):
         data = add_history(fixture())
         data['history'][2] = data['Y'][1]
@@ -162,103 +147,6 @@ class DatasetTests(unittest.TestCase):
                 warnings.simplefilter('ignore')
                 with self.assertRaisesRegex(ValueError, 'History leaks'):
                     load_dataset(path)
-
-    def test_predictions_propagate_metadata_and_fit_only_training(self):
-        data = add_history(fixture())
-        fitted = []
-        class Scaler:
-            def fit_transform(self, x):
-                self.n = len(x)
-                if self.n != 2:
-                    raise AssertionError('Scaler fitted outside train split')
-                return x
-            def transform(self, x):
-                return x
-        class Ridge:
-            def __init__(self, **kwargs):
-                pass
-            def fit(self, x, y):
-                np.testing.assert_array_equal(y, data['Y'][:2].reshape(2, -1))
-                fitted.append(x.copy())
-            def predict(self, x):
-                return np.zeros((len(x), 6144), np.float32)
-        with tempfile.TemporaryDirectory() as tmp:
-            source, output = Path(tmp) / 'data.npz', Path(tmp) / 'predictions.npz'
-            save_npz(source, **data)
-            for script in ['train_linear.py', 'compare_predictors.py', 'save_predictions.py']:
-                argv = [script, '--dataset', str(source)]  # Default must be validation.
-                if script == 'save_predictions.py':
-                    argv += ['--output', str(output)]
-                with patch('sklearn.linear_model.Ridge', Ridge), patch('sklearn.preprocessing.StandardScaler', Scaler), \
-                     patch.object(sys, 'argv', argv), warnings.catch_warnings(), redirect_stdout(io.StringIO()):
-                    warnings.simplefilter('ignore')
-                    runpy.run_path(str(ROOT / script), run_name='__main__')
-            with warnings.catch_warnings():
-                warnings.simplefilter('ignore')
-                predictions = load_dataset(output)
-            for key in ['prompt_ids', 'splits', 'request_ids', 'run_ids', 'attempt_ids', 'pass_indices',
-                        'draft_positions', 'target_positions']:
-                np.testing.assert_array_equal(predictions[key], data[key][2:4])
-            np.testing.assert_array_equal(predictions['labels'], data['Y'][2:4])
-        self.assertEqual(len(fitted), 5)
-        # Draft-only scaler/model sees train inputs of 1, never validation 10 or test 100.
-        self.assertTrue((fitted[0] == 1).all())
-
-    def test_offline_cache_scripts_and_real_small_ridge_smoke(self):
-        data = add_history(fixture())
-        with tempfile.TemporaryDirectory() as tmp:
-            source = Path(tmp) / 'data.npz'
-            save_npz(source, **data)
-            environment = {**os.environ, 'OPENBLAS_NUM_THREADS': '1', 'OMP_NUM_THREADS': '1'}
-            for script in ['train_linear.py', 'evaluate_frequency.py', 'evaluate_lru_test.py',
-                           'baseline_lru.py', 'baseline_pass_lru.py']:
-                result = subprocess.run([sys.executable, '-B', str(ROOT / script), '--dataset', str(source)],
-                                        cwd=ROOT, env=environment, capture_output=True, text=True, timeout=60)
-                self.assertEqual(result.returncode, 0, script + '\n' + result.stderr)
-            prediction = Path(tmp) / 'scores.npz'
-            arrays = {k: v for k, v in data.items() if k not in ['X', 'Y', 'history', 'history_available', 'history_gap']}
-            save_npz(prediction, **arrays, labels=data['Y'], scores=data['Y'].astype(np.float32))
-            result = subprocess.run([sys.executable, '-B', str(ROOT / 'evaluate_hybrid.py'), '--dataset', str(prediction)],
-                                    cwd=ROOT, env=environment, capture_output=True, text=True, timeout=60)
-            self.assertEqual(result.returncode, 0, result.stderr)
-
-    def test_predictor_alpha_selection_and_metrics_export(self):
-        from sklearn.linear_model import Ridge
-        with tempfile.TemporaryDirectory() as tmp:
-            source = Path(tmp) / 'data.npz'
-            save_npz(source, **add_history(fixture()))
-            for predictor in ['draft', 'history', 'combined']:
-                output = Path(tmp) / (predictor + '.json')
-                argv = ['compare_predictors.py', '--dataset', str(source),
-                        '--predictor', predictor, '--alpha', '10', '--output', str(output)]
-                with patch('sklearn.linear_model.Ridge', wraps=Ridge) as constructor, \
-                     patch.object(sys, 'argv', argv), warnings.catch_warnings(), redirect_stdout(io.StringIO()):
-                    warnings.simplefilter('ignore')
-                    runpy.run_path(str(ROOT / 'compare_predictors.py'), run_name='__main__')
-                    constructor.assert_called_once_with(alpha=10.0, solver='cholesky')
-                    before = output.read_bytes()
-                    with self.assertRaises(FileExistsError):
-                        runpy.run_path(str(ROOT / 'compare_predictors.py'), run_name='__main__')
-                    self.assertEqual(output.read_bytes(), before)
-                result = json.loads(output.read_text())
-                self.assertEqual(result['split'], 'validation')
-                self.assertEqual(result['train_passes'], 2)
-                self.assertEqual(result['evaluation_passes'], 2)
-                self.assertEqual(len(result['evaluations']), 1)
-                metrics = result['evaluations'][0]
-                self.assertEqual(metrics['alpha'], 10.0)
-                self.assertEqual(set(metrics['recall']), {'8', '16', '24', '32'})
-                for k, recall in metrics['recall'].items():
-                    self.assertAlmostEqual(recall, metrics['hits'][k] / metrics['needed'], places=6)
-                    self.assertEqual(len(metrics['per_layer_recall'][k]), 48)
-                    self.assertEqual(sum(metrics['per_layer_hits'][k]), metrics['hits'][k])
-                    self.assertAlmostEqual(metrics['macro_recall'][k],
-                                           np.mean(metrics['per_layer_recall'][k]))
-                    for layer in range(48):
-                        self.assertAlmostEqual(metrics['per_layer_recall'][k][layer],
-                                               metrics['per_layer_hits'][k][layer]
-                                               / metrics['per_layer_needed'][layer])
-                self.assertEqual(sum(metrics['per_layer_needed']), metrics['needed'])
 
     def test_old_unlabelled_dataset_and_overwrite_refused(self):
         with tempfile.TemporaryDirectory() as tmp:

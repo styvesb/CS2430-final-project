@@ -12,7 +12,7 @@ from residency.cache import ExpertCache, TorchExpertStore
 from residency.scheduler import ResidencyScheduler
 from residency.execution import execute_routed
 from residency.transfer_lifecycle import TransferLifecycle, Attribution, ManualEvent
-from residency.trace_report import merge, report, validate, finalize
+from residency.trace_report import merge, report, validate
 
 
 class ExecutionTraceTests(unittest.TestCase):

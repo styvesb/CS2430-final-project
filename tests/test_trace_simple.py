@@ -5,7 +5,7 @@ from pathlib import Path
 import tempfile
 import unittest
 from residency.trace_viewer import Store
-from residency.trace_simple import catalog, passes, simple, residency, changed_slots, transfers
+from residency.trace_simple import catalog, passes, simple, residency, transfers
 
 
 class SimpleTests(unittest.TestCase):

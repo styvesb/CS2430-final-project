@@ -10,7 +10,7 @@ import numpy as np
 from sklearn.linear_model import Ridge
 from sklearn.preprocessing import StandardScaler
 
-from export_draft_ridge import selected_rows
+from prediction.export_draft_ridge import selected_rows
 from residency import RidgeArtifact, DraftResidencyController
 from test_residency import fixture
 
@@ -79,7 +79,7 @@ class ArtifactTests(unittest.TestCase):
         result = subprocess.run([sys.executable, '-c',
             "import sys; from residency import RidgeArtifact; "
             "assert 'torch' not in sys.modules; assert 'sklearn' not in sys.modules; "
-            "assert 'export_draft_ridge' not in sys.modules"], capture_output=True, text=True)
+            "assert 'prediction.export_draft_ridge' not in sys.modules"], capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
 
 

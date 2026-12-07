@@ -1,7 +1,0 @@
-model,median_seconds,n,source_path,limitation
-historical_async_demand,11.671455712,5,experiments/oracle_k8_v1/latency_v1/statistics.json,single validation prompt; old protocol; not pooled with new benchmark
-historical_old_ridge,11.68099566,5,experiments/oracle_k8_v1/latency_v1/statistics.json,single validation prompt; old protocol; not pooled with new benchmark
-historical_oracle_k8,11.087273635999999,5,experiments/oracle_k8_v1/latency_v1/statistics.json,single validation prompt; old protocol; not pooled with new benchmark
-historical_async_demand_o4,11.65663954,5,experiments/oracle_belady_o4_v1/statistics.json,single validation prompt; old protocol; not pooled with new benchmark
-historical_oracle_k8_o4,11.067622678,5,experiments/oracle_belady_o4_v1/statistics.json,single validation prompt; old protocol; not pooled with new benchmark
-historical_oracle_k8_belady,11.030065674,5,experiments/oracle_belady_o4_v1/statistics.json,single validation prompt; old protocol; not pooled with new benchmark

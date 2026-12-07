@@ -39,7 +39,7 @@ class OracleBenchmarkTests(unittest.TestCase):
             original=json.dumps(reference)+'\n'+json.dumps({'kind':'correctness_replay'})+'\n'
             (root/'requests.jsonl').write_text(original)
             with patch('residency.oracle_benchmark.audit_saved') as audit, patch(
-                    'residency.oracle_benchmark.oracle_expectations',return_value={'supported':15}) as expect:
+                    'residency.oracle_benchmark.oracle_expectations',return_value={'supported':15}):
                 actual,expected,path=benchmark_source(root)
             audit.assert_called_once_with(root)
             self.assertEqual(actual,reference)

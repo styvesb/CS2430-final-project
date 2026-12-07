@@ -1,7 +1,0 @@
-{
-  "smoke_worst_seconds": 19.701783001,
-  "full_matrix_estimated_seconds": 16313.02806371359,
-  "ceiling_seconds": 7200,
-  "method": "432 generations times worst smoke latency times 1.5 prompt-length and 1.2 capacity reserve, plus two startups",
-  "dollar_cost": "not estimated: region and purchase option not established"
-}

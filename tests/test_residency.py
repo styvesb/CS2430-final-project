@@ -6,7 +6,7 @@ import torch
 
 from residency import (ExpertCache, TorchExpertStore, ResidencyScheduler,
                        DraftRidgePredictor, PredictionMailbox, execute_routed)
-from residency.smoke import run, reference_kernel
+from residency.smoke import run
 
 
 def fixture(capacity=2, layers=3, experts=4, predicted=1):

@@ -1,7 +1,6 @@
 """Read-only progress for the fixed-budget overnight collection; no model imports."""
 from datetime import datetime,timedelta,timezone
 import json
-from pathlib import Path
 from overnight_collection import CONTROL,RUN,BUDGET,checkpoint,request_times
 now=datetime.now(timezone.utc)
 plan=json.loads((CONTROL/'queue_plan.json').read_text()) if (CONTROL/'queue_plan.json').exists() else {}

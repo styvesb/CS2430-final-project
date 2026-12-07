@@ -1,12 +1,11 @@
 """CPU-only Oracle-K8 ranking, exact routing and lifecycle contracts."""
-import json
 from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch, Mock
 import numpy as np
 import torch
-from residency.oracle import OracleTrace, ranked_scores, semantic, configured_trace, begin_verified
+from residency.oracle import OracleTrace, ranked_scores, configured_trace, begin_verified
 from residency.cache import TorchExpertStore, ExpertCache
 from residency.scheduler import ResidencyScheduler
 from residency.execution import execute_routed

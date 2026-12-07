@@ -29,5 +29,4 @@ class BudgetTests(unittest.TestCase):
         with patch('collection_safety.time.time',return_value=self.guard.stop+1):
             with self.assertRaises(StopCollection):BudgetGuard(self.path,self.path.parent).check(in_request=True)
     def test_unsealed_extension_refused(self):
-        from prompts.validate_workload import load_tokenizer
         with self.assertRaises(ValueError):validate_extension(self.path,None,None)

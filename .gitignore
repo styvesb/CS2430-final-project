@@ -59,4 +59,6 @@ runtime/
 *.p12
 *.pfx
 
-# Selected evidence/checkpoints are explicitly added; other experiments stay local.
+
+# Experiment results stay local (on the instance and laptops), not in Git.
+bottleneck_study/
