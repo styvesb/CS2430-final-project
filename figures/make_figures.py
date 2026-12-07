@@ -405,7 +405,7 @@ def midterm_figures():
 
 # ---------------------------------------------------------------- capacity space (bottleneck study)
 
-# Copied from bottleneck_study/README.md, "Original runtime only ... Latency ratio to no head".
+# Copied from docs/results/bottleneck_study.md, "Original runtime only ... Latency ratio to no head".
 LOADED = dict(
     slots=[8, 32, 64, 128, 256, 512, 640, 768, 992, 1488, 1984, 2976, 3968],
     pct=[0.13, 0.52, 1.0, 2.1, 4.2, 8.3, 10.4, 12.5, 16.1, 24.2, 32.3, 48.4, 64.6],
@@ -557,24 +557,34 @@ def spice_figures():
     series = [
         ("Previous pass", lambda c, e: ratio(p2, "previous_pass", c), BASE),
         ("Ridge (ours)", lambda c, e: ratio(p2, "ridge", c), OURS),
+        ("MLP (ours)", lambda c, e: ratio(p2, "mlp", c), OURS_LIGHT),
         ("SPICE, same slot count", lambda c, e: ratio(p2, "spice", c), SPICE_LIGHT),
         ("SPICE, equal GPU memory", lambda c, e: ratio(eq, "spice", e), SPICE),
         ("Oracle", lambda c, e: ratio(p2, "oracle", c), ORACLE),
     ]
     fig, ax = plt.subplots(figsize=(12, 5))
-    w = 0.16
+    w = 0.14
     for i, (name, f, color) in enumerate(series):
-        xs = np.arange(len(groups)) + (i - 2) * w
+        xs = np.arange(len(groups)) + (i - (len(series) - 1) / 2) * w
         vs = [f(c, e) for _, c, e in groups]
-        bars = ax.bar(xs, np.subtract(vs, 1), bottom=1, width=w * 0.92, color=color, label=name)
+        ax.bar(xs, np.subtract(vs, 1), bottom=1, width=w * 0.92, color=color, label=name)
         for x_, v in zip(xs, vs):
             ax.text(x_, v + (0.006 if v > 1 else -0.006), f"{v:.3f}", ha="center",
                     va="bottom" if v > 1 else "top", fontsize=12)
     ax.axhline(1, color=INK, lw=1.5)
     ax.set_xticks(range(len(groups)), [g[0] for g in groups])
-    ax.set_ylabel("Modeled transfer time vs. demand\n(below 1 = faster)")
+    ax.set_ylabel("Simulated copy time vs. no prediction\n(below 1 = faster)")
     ax.set_ylim(0.8, 1.2)
-    ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.2), ncol=5, fontsize=13)
+    # Provenance strip: which steps are real and which are simulated.
+    steps = [("REAL", "Predictions: each model run on\nthe real Qwen3 states (GPU)", INK),
+             ("SIMULATED", "Cache behaviour: recorded routing\nreplayed through our scheduler (CPU)", "#8a8f98"),
+             ("SIMULATED", "Time: copy counts × per-copy cost\nmeasured in live midterm runs", "#8a8f98")]
+    for i, (tag, text, color) in enumerate(steps):
+        x0 = 0.0 + i * 0.34
+        ax.text(x0, 1.20, tag, transform=ax.transAxes, fontsize=12, weight="bold", color="white",
+                va="bottom", bbox=dict(boxstyle="round,pad=0.3", fc=color, ec="none"))
+        ax.text(x0, 1.02, text, transform=ax.transAxes, fontsize=13, color=INK, va="bottom", linespacing=1.25)
+    ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.2), ncol=3, fontsize=13)
     save(fig, "18_spice_vs_vpr_replay")
 
     # Efficiency: misses avoided per prefetch vs. break-even.
