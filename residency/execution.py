@@ -25,6 +25,9 @@ def execute_routed(scheduler, layer_id, hidden_states, topk_weights, topk_ids, k
             or topk_weights.device != hidden_states.device):
         raise ValueError("Invalid routed tensor shapes, devices, or ID dtype")
     rows = topk_ids.detach().cpu().tolist()
+    audit = getattr(scheduler, 'route_audit', None)
+    if audit is not None:
+        audit.routes(layer_id, rows)
     if any(not 0 <= e < scheduler.experts for row in rows for e in row):
         raise ValueError("Router returned an invalid expert ID")
     group_capacity = getattr(scheduler.cache, 'group_capacity', scheduler.cache.capacity)

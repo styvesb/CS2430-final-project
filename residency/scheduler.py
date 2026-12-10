@@ -357,6 +357,30 @@ class ResidencyScheduler:
         if not self.active or layer != self.current or layer >= self.layers:
             raise RuntimeError("Layers must execute once, in order, inside a pass")
 
+    @measured_planning
+    def prefetch_before_pass(self, prediction_scores):
+        """Use the same admission policy during drafting, without starting a pass.
+
+        Previous readers have released; backend events still protect slot reuse.
+        The eventual native pass retains its ordinary identity/fallback checks.
+        """
+        if self.active or self.locked:
+            raise RuntimeError('Early prefetch requires an inactive scheduler')
+        scores = np.asarray(prediction_scores, dtype=np.float64)
+        if scores.shape != (self.layers, self.experts) or not np.isfinite(scores).all():
+            raise ValueError('Invalid early prediction')
+        before = {k:getattr(self,k,None) for k in ('scores','selected','current','protected')}
+        try:
+            self.scores, self.current = scores, 0
+            self.selected = set()
+            for layer in range(self.layers):
+                ids = np.argsort(-scores[layer], kind='stable')[:self.predicted_per_layer]
+                self.selected.update((layer,int(e)) for e in ids)
+            self._advance()
+        finally:
+            for key,value in before.items():
+                setattr(self,key,value)
+
     def _value(self, key):
         # Scores are uncalibrated: compare only within a layer. Earlier layer
         # deadlines outrank any later layer, regardless of score magnitude.
