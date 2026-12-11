@@ -31,6 +31,13 @@ _S = {}
 CONTROLLER = dict(eta=0.05, smoothing=0.7, margin_min=-0.1, margin_max=0.15, min_loads=8)
 
 
+def head_scores(head, x):
+    if head == 'residual':
+        from .residual_head import residual_scores
+        return residual_scores(x)
+    return draft_scores(CHECKPOINTS['ridge'], x)
+
+
 def cost_ratio(capacity):
     miss, prefetch = COST_MODEL_MS.get(capacity, COST_MODEL_MS[64])
     return prefetch / miss
@@ -113,6 +120,8 @@ def main(argv=None):
     p.add_argument('--policies', default=None, help="';'-separated suite policy names (required for --split test: frozen)")
     p.add_argument('--capacities', default='8,64,256')
     p.add_argument('--workers', type=int, default=12)
+    p.add_argument('--head', choices=['ridge', 'residual'], default='residual',
+                   help='draft head whose scores drive prediction/calibration (default: the whole-pass residual MLP; --head ridge reproduces the earlier Ridge results)')
     args = p.parse_args(argv)
     if args.output.exists():
         raise SystemExit(f'Refusing to overwrite {args.output}')
@@ -122,7 +131,7 @@ def main(argv=None):
     train, evaluation = split_masks(data, args.split)
     rows, segments = evaluation_rows(data, evaluation, 0)
     routing, labels = data['routing'][rows], data['Y'][rows].astype(bool)
-    scores = draft_scores(CHECKPOINTS['ridge'], data['X'][rows])
+    scores = head_scores(args.head, data['X'][rows])
     # reuse table: training requests only
     train_rows = np.flatnonzero(train); local = {int(g): i for i, g in enumerate(train_rows)}
     train_segments = [[local[int(g)] for g in sg] for sg in request_segments(data, train)]
@@ -137,7 +146,7 @@ def main(argv=None):
     else:                                # test: one calibrator fitted on ALL validation passes (as the live artifact)
         _, val_eval = split_masks(data, 'validation')
         val_rows, _ = evaluation_rows(data, val_eval, 0)
-        val_scores = draft_scores(CHECKPOINTS['ridge'], data['X'][val_rows])
+        val_scores = head_scores(args.head, data['X'][val_rows])
         calibrators = [fit_calibrator(val_scores, data['Y'][val_rows].astype(bool))]
         fold = np.zeros(len(segments), int)
         ece = [reliability(calibrators[0], scores, labels)[0]]

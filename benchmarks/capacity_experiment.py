@@ -166,6 +166,14 @@ def exact_oracle(path):
     return ExactOracle(path, 'replay')
 
 
+def check_adaptive_head(artifact_head, mode, guided):
+    """A calibrator is only valid for the head whose scores it was fitted on. Artifacts without head_name predate the residual
+    head and are Ridge; one that mixes heads says head_name='mixed' and relies on its policy names. Oracle modes have no head."""
+    wanted = 'residual' if mode == 'new_resid' else 'ridge'
+    if guided and mode not in ('oracle', 'record') and artifact_head not in (wanted, 'mixed'):
+        raise ValueError(f"adaptive file was calibrated for the {artifact_head!r} head but mode {mode!r} uses {wanted!r}")
+
+
 class CapacityWorker(SystemWorker):
     def set_capacity_mode(self, mode, path, artifacts, preserve=False):
         """SystemWorker.set_system_mode without the 8/64-slot assertion and without Belady."""
@@ -189,6 +197,10 @@ class CapacityWorker(SystemWorker):
         # 0 ('oraclexn:0') only the eviction side is used.
         gapfix = mode.endswith('+g')
         if gapfix: mode = mode[:-2]
+        # 'oraclebel' / 'oraclexbel' = oracle / exact-oracle prefetch plus Belady (farthest-next-use) eviction. The future is the
+        # recorded routing of EVERY layer call of the request, prefill included (residency/future_belady.py); any capacity.
+        belady = mode in ('oraclebel', 'oraclexbel')
+        if belady: mode = mode[:-3]
         both = mode == 'oraclexn'
         exact = mode in ('oraclex', 'oraclexn')
         if exact: mode, budget, floor = 'oracle', budget if budget != '' else '32', '0.5'
@@ -224,6 +236,20 @@ class CapacityWorker(SystemWorker):
                     assert scheduler.dual_next_scores is not None, 'no next-pass scores for this prediction'
                 return begin_pass(scores)
             scheduler.begin_pass = dual_begin_pass
+        runner = self.model_runner
+        runner.speculator._live_predictor = None          # only 'new_resid' uses the live GPU readout hooks
+        if mode == 'new_resid':
+            # Whole-pass residual MLP (union_residual_rankloss), BF16 CUDA-graph readout as in residency.live_predictor_benchmark.
+            if not hasattr(self, '_resid_observer'):
+                from residency.live_predictors import GraphReadout, LiveObserver
+                from residency.system_benchmark import sha
+                ckpt = Path(os.environ.get('VPR_RESIDUAL_CKPT', 'experiments/alternative_predictors_20261128_v1/union_residual_rankloss/best.pt')).resolve()
+                artifact = dict(path=str(ckpt), sha256=sha(ckpt), kind='union_residual', positions=2)
+                self._resid_observer = LiveObserver('union_residual', {'union_residual': GraphReadout(artifact, 2)}, e)
+                self._resid_observer.artifact_sha256 = artifact['sha256']
+            tracker.observer = self._resid_observer; self._resid_observer.reset()
+            self._resid_observer.enabled = self._resid_observer.guided = True
+            runner.speculator._live_predictor = self._resid_observer
         if mode in self._heads or dual:
             tracker.observer = self._dual if dual else self._heads[mode]
             observer = tracker.observer; observer.mailbox.discard()
@@ -248,7 +274,20 @@ class CapacityWorker(SystemWorker):
                         assert scheduler.dual_next_scores is not None, 'no next-pass oracle for this pass'
                     return oracle_begin(scores)
                 scheduler.begin_pass = both_begin_pass
-        e.scheduler.eviction_policy = 'default'; os.environ['VLLM_RESIDENCY_EVICTION_POLICY'] = 'default'
+        policy = 'belady' if belady else 'default'
+        e.scheduler.eviction_policy = policy; os.environ['VLLM_RESIDENCY_EVICTION_POLICY'] = policy
+        from residency.future_belady import FullForwardTrace
+        previous = getattr(e.scheduler, 'full_trace', None)
+        if previous is not None: previous.close()
+        e.scheduler.full_trace = None
+        full_path = str(path) + '.full.jsonl'
+        if mode == 'record':        # the reference run also records every MoE layer call (prefill included) for the Belady modes
+            e.scheduler.full_trace = FullForwardTrace(full_path, 'record')
+        elif belady:
+            if not hasattr(self, '_full_traces'): self._full_traces = {}
+            if full_path not in self._full_traces: self._full_traces[full_path] = FullForwardTrace(full_path, 'replay')
+            full = self._full_traces[full_path].prepare(e.cache.group_capacity)
+            full.attach(e.scheduler); full.reset()
         e.scheduler.score_tie_rule = 'expert_id'
         guided = mode not in ('demand', 'record')
         # next_ridge: scores are next-pass estimates used only for eviction (scheduler rule enu_next), never for prefetch.
@@ -286,7 +325,10 @@ class CapacityWorker(SystemWorker):
         if adaptive_policy:
             if not hasattr(self, '_adaptive_configs'):
                 with open(os.environ['VPR_ADAPTIVE_FILE']) as f:
-                    self._adaptive_configs = {k: adaptive.AdaptiveConfig.from_json(v) for k, v in json.load(f)['policies'].items()}
+                    artifact_json = json.load(f)
+                self._adaptive_head = artifact_json.get('head_name', 'ridge')
+                self._adaptive_configs = {k: adaptive.AdaptiveConfig.from_json(v) for k, v in artifact_json['policies'].items()}
+            check_adaptive_head(self._adaptive_head, mode, guided)
             config = self._adaptive_configs[adaptive_policy]
             assert guided or not config.admission, 'adaptive admission needs a predictor mode'
             adaptive.install(e.scheduler, config)
@@ -300,7 +342,11 @@ class CapacityWorker(SystemWorker):
 def _adaptive_diagnostics(self):
     from residency import adaptive
     e = self.model_runner.get_model()._residency_execution
-    return adaptive.diagnostics(e.scheduler)
+    result = adaptive.diagnostics(e.scheduler)
+    full = getattr(e.scheduler, 'full_trace', None)       # Belady modes: alignment/fallback/lookup-time evidence for this request
+    if full is not None and full.mode == 'replay':
+        result = dict(result or {}, full_trace=full.diagnostics())
+    return result
 
 
 CapacityWorker.adaptive_diagnostics = _adaptive_diagnostics
@@ -378,7 +424,11 @@ class TimelineWorker(LinkLogWorker):
         b, s, c = e.cache.transfer_backend, e.scheduler, e.cache
         t = c.tracker
         hooks = ((b, 'load'), (s, 'prepare_layer'), (s, 'ensure_experts'), (s, 'finish_layer'), (t, 'demand'), (t, 'evict'))
-        assert '_timeline' not in self.__dict__ and '_linklog' not in self.__dict__ and not any(k in o.__dict__ for o, k in hooks)
+        # An installed adaptive policy (residency/adaptive.py) patches ensure_experts on the instance: wrap that patched method
+        # and put it back afterwards (timeline_report) instead of deleting it.
+        prior = {k: o.__dict__[k] for o, k in hooks if k in o.__dict__}
+        assert set(prior) <= ({'ensure_experts'} if '_ad' in s.__dict__ else set()), f'unexpected instance hooks {set(prior)}'
+        assert '_timeline' not in self.__dict__ and '_linklog' not in self.__dict__
         assert not c.resident, 'timeline requests start from an empty cache'
         loads, events, last, layers, groups = [], [], {}, [], []
         load, prepare, ensure, finish, demand, evict = b.load, s.prepare_layer, s.ensure_experts, s.finish_layer, t.demand, t.evict
@@ -430,7 +480,7 @@ class TimelineWorker(LinkLogWorker):
 
         torch.cuda.synchronize()
         start = torch.cuda.Event(enable_timing=True); start.record(b.transfer_stream)
-        self._timeline = dict(loads=loads, layers=layers, groups=groups, events=events, start=start, host0=now(), hooks=hooks, backend=b)
+        self._timeline = dict(loads=loads, layers=layers, groups=groups, events=events, start=start, host0=now(), hooks=hooks, backend=b, prior=prior)
         b.load, s.prepare_layer, s.ensure_experts, s.finish_layer, t.demand, t.evict = logged_load, logged_prepare, logged_ensure, logged_finish, logged_demand, logged_evict
         return True
 
@@ -438,7 +488,9 @@ class TimelineWorker(LinkLogWorker):
         import numpy as np, torch
         from time import perf_counter_ns as now
         log = self.__dict__.pop('_timeline'); b = log['backend']
-        for o, k in log['hooks']: delattr(o, k)
+        for o, k in log['hooks']:
+            delattr(o, k)
+            if k in log['prior']: setattr(o, k, log['prior'][k])      # restore an adaptive patch that was wrapped
         torch.cuda.synchronize()
         end = torch.cuda.Event(enable_timing=True); end.record(b.transfer_stream)
         torch.cuda.synchronize(); host1 = now()
@@ -518,7 +570,7 @@ def main():
     modes = a.modes.split(','); lengths = [int(x) for x in a.tokens.split(',')]
     repeats = [int(x) for x in a.repeats.split(',')]; counts = [int(x) for x in a.prompts.split(',')]
     assert all(('@' not in m) or a.adaptive_file for m in modes), "'head@policy' modes need --adaptive-file"
-    assert len(lengths) == len(repeats) == len(counts) and all(m.partition('@')[0].split(':')[0].removesuffix('+g') in ('demand', 'oracle', 'oraclex', 'oraclexn', 'next_ridge', 'dual') or m.partition('@')[0].split(':')[0].removesuffix('+h') in HEADS for m in modes)
+    assert len(lengths) == len(repeats) == len(counts) and all(m.partition('@')[0].split(':')[0].removesuffix('+g') in ('demand', 'oracle', 'oraclex', 'oraclexn', 'oraclebel', 'oraclexbel', 'next_ridge', 'dual', 'new_resid') or m.partition('@')[0].split(':')[0].removesuffix('+h') in HEADS for m in modes)
     out = a.out.resolve(); out.mkdir(parents=True, exist_ok=False)
     if a.timeline: (out / 'timeline').mkdir()
     for key in ('OPENBLAS_NUM_THREADS', 'OMP_NUM_THREADS', 'VECLIB_MAXIMUM_THREADS'): assert os.getenv(key) == '4'
@@ -600,7 +652,11 @@ def main():
                        cache_state='warm' if preserve else 'cold')
             if timeline is not None: row['timeline'] = timeline
             row['diagnostics'] = llm.llm_engine.collective_rpc('system_diagnostics')[0]
-            if '@' in mode: row['adaptive'] = llm.llm_engine.collective_rpc('adaptive_diagnostics')[0]
+            if '@' in mode or 'bel' in mode: row['adaptive'] = llm.llm_engine.collective_rpc('adaptive_diagnostics')[0]
+            ft = (row.get('adaptive') or {}).get('full_trace')
+            if ft is not None:       # a Belady row is only valid if the whole request was replayed with the future known
+                row['belady_ok'] = ft['misaligned'] == 0 and ft['fallbacks'] == 0 and ft['calls_replayed'] == ft['calls_recorded']
+                if not row['belady_ok']: print('WARNING: Belady row not pure (misaligned/fallback/short replay):', ft, flush=True)
             e = row['diagnostics']['measurement']['execution']
             audit_accounting(e, e['expert_slot_bytes'])
             assert e['cache_capacity'] == a.slots and e['peak_occupancy'] <= a.slots and e['transfer_mode'] == 'async'
@@ -624,7 +680,7 @@ def main():
             chosen = prompts[:count]; references = {}; traces = {}
             trace_dir = out / 'oracle_references' / f'tokens{length}'; trace_dir.mkdir(parents=True)
             for prompt in chosen:
-                if bases & {'oracle', 'oraclex', 'oraclexn'}:
+                if bases & {'oracle', 'oraclex', 'oraclexn', 'oraclebel', 'oraclexbel'}:
                     path = trace_dir / (prompt['id'] + '.jsonl')
                     row = execute('record', prompt, length, 'reference', -1, path)
                 else:

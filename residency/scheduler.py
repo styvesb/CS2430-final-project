@@ -1,5 +1,6 @@
 """Deadline-first policy over uncalibrated per-layer ranking scores."""
 from . import execution_trace as xt
+from .future_belady import NO_CANDIDATE
 import numpy as np
 from functools import wraps
 from time import perf_counter_ns
@@ -391,6 +392,28 @@ class ResidencyScheduler:
     @measured_component('victim_selection_ns')
     def _victim(self, *, mandatory):
         self.metrics['victim_selection_calls'] += 1
+        full_trace = getattr(self, 'full_trace', None)
+        if full_trace is not None and full_trace.mode == 'replay' and self.eviction_policy == 'belady':
+            start = perf_counter_ns()
+            victim = full_trace.victim(self, mandatory)
+            elapsed = perf_counter_ns() - start
+            self.metrics['belady_lookup_ns'] += elapsed
+            self.metrics['belady_lookup_calls'] += 1
+            full_trace.stats['lookups'] += 1
+            full_trace.stats['lookup_ns'] += elapsed
+            if victim is NO_CANDIDATE:      # same answer as the default rule when every resident is locked/protected
+                return None
+            if victim is not None:
+                return victim
+            # Trace exhausted or misaligned: count it and use the default rule for the rest of the request.
+            self.metrics['belady_fallback_calls'] += 1
+            full_trace.stats['fallbacks'] += 1
+            full_trace.valid = False
+            self.eviction_policy = 'default'
+            try:
+                return self._victim(mandatory=mandatory)
+            finally:
+                self.eviction_policy = 'belady'
         paged = getattr(self.cache, 'pages', 1) > 1
         if paged and (self.eviction_policy == 'belady' or self._victim_for is None):
             raise RuntimeError('Paged pool needs the default policy and the key being admitted')

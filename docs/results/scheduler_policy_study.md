@@ -143,3 +143,96 @@ Full CPU suite (`python -m unittest discover -s tests`): 363 tests, 360 pass, 3 
 (`test_async_benchmark` manifest test, two `test_system_benchmark` tests) are `FileNotFoundError` on
 `experiments/residency_ridge_alpha10000_v1/draft_ridge.npz`, an older checkpoint not present on this instance; they do
 not touch the modified code. Log: `experiments/policy_all_cpu_tests_v1.log`.
+
+## Oracle and Belady references at 768 slots (live, added later) - SUPERSEDED, see 'Belady fix' below
+
+Same protocol (10 prompts x 2 reps, 24 tokens, cold cache, one session, paired). Run: `experiments/policy_live_oracle_768_run.sh`,
+output `experiments/policy_live_oracle_v1/slots768`. New opt-in modes in `benchmarks/capacity_experiment.py`: `oraclebel`
+(true top-8 per layer prefetch + Belady eviction from the recorded trace) and `oraclexbel` (prefetch exactly the needed experts +
+Belady). `residency.belady.FutureAccessIndex.from_records(..., any_capacity=True)` lifts the 8/64-slot guard for this study only.
+Eviction rule is chosen per mode with `@lru`/`@enu` (an ENU-built session makes ENU the default; see "invalid first launch").
+
+| Mode | vs default | 95% CI | mean ms | loads/request |
+|---|---|---|---|---|
+| demand@lru (default) | 1.000 | - | 9,611 | 11,878 |
+| demand@enu | 0.801 | [0.776, 0.826] | 7,691 | 9,051 |
+| **new_ridge@cal_enu_la1 (ours)** | **0.797** | [0.772, 0.822] | 7,653 | 9,067 |
+| oracle@lru (true top-8, LRU) | 0.850 | [0.834, 0.866] | 8,156 | 10,244 |
+| oracle@enu (true top-8, ENU) | 0.769 | [0.744, 0.794] | 7,379 | 9,068 |
+| oraclebel@lru (true top-8 + Belady) | 0.673 | [0.648, 0.698] | 6,448 | 7,252 |
+| oraclexbel@lru (exact prefetch + Belady) | 0.627 | [0.603, 0.653] | 6,012 | 7,285 |
+
+All 10 prompts faster than the default in every row. Our best policy is 20.3% faster than the default; the oracle+Belady
+references are 32.7% / 37.3% faster, so about 1.19x (true top-8 + Belady) to 1.27x (exact prefetch + Belady) faster than ours.
+Loads: ours 9,067 vs 7,252-7,285 for the Belady rows (about 20% fewer).
+
+Reading it: (1) a perfect predictor does not help without good eviction: oracle@lru (0.850) is slower than demand@enu (0.801) with no predictor at all. With ENU the true top-8 adds 3.2 points (0.769 vs 0.801); our draft admission adds 0.4 (0.797). (2) Most of the remaining gap to the references is the eviction rule: Belady with the same true top-8 prefetch
+goes from 0.769 (ENU) to 0.673. Future-knowledge eviction is not deployable, but it says next-use estimation, not prefetch accuracy,
+is what is left to win at 768 slots. (3) Offline (CPU) the same ordering holds: replay loads/pass at 768 slots, validation:
+demand 597, ours 391, Belady lower bound 254 (`baselines/policy/belady_bound.py`; the bound is demand-loading Belady, a floor on
+any policy's loads).
+
+Caveats: Belady here is hybrid, not pure. About 47% of its evictions fall back to the default rule (3,048 fallback vs 3,436
+lookups per request; fallbacks occur outside traced verify passes), so these rows are not the full offline optimum. Belady's lookups
+scan about 750 candidates in Python and cost about 0.9-0.96 s of host time per request that is inside the measured latency, so a
+cheaper implementation would look better than shown. "Oracle" prefetch is the recorded true top-8 per layer, so it is limited by
+the roughly 16 distinct experts needed per layer; `oraclex*` prefetches exactly the needed set. Oracle rows use traces recorded from
+the same prompts and run, so they are references, not deployable policies. One capacity, 10 prompts, batch 1.
+
+Invalid first launch (kept as `experiments/policy_live_oracle_v1_aborted_enu_masked_belady`): the scheduler's ENU branch runs before the
+Belady check, so in a session built with `--eviction-rule enu` plain `oracle` and `oraclebel` both evicted by ENU (identical results,
+zero Belady lookups). Fixed by running oracle modes with `@lru` and checking the Belady lookup counters; no scheduler change.
+
+## Ridge head vs whole-pass residual MLP (live, 768 slots; added later)
+
+The residual head is `union_residual_rankloss` (`experiments/alternative_predictors_20261128_v1`; validation union Recall@8 0.4408 vs
+Ridge 0.4346, both reproduced here in `baselines/policy/residual_head.py`). Same protocol, one session, paired
+(`experiments/policy_live_residual_768_run.sh`, output `experiments/policy_live_residual_v1/slots768`). The residual head runs through
+the repo's GPU CUDA-graph readout (BF16), wired into the capacity runner as mode `new_resid`; its calibrator is fitted on its own validation
+scores (held-out calibration error 0.0008, Ridge 0.0004). Artifact: `experiments/policy_artifacts_both_v1.json` (`resid_*` policies).
+
+| Mode | vs default | 95% CI | mean ms | loads | prefetches |
+|---|---|---|---|---|---|
+| demand@lru (default) | 1.000 | - | 9,646 | 11,878 | 0 |
+| demand@enu (no predictor) | 0.800 | [0.776, 0.825] | 7,713 | 9,051 | 0 |
+| Ridge, K=8, LRU (midterm policy) | 0.944 | [0.908, 0.978] | 9,113 | 11,551 | 2,056 |
+| Residual MLP, K=8, LRU | 0.921 | [0.891, 0.947] | 8,885 | 11,275 | 1,975 |
+| Ridge + calibrated admission + ENU + window 1 | 0.796 | [0.771, 0.821] | 7,670 | 9,067 | 528 |
+| **Residual + calibrated admission + ENU + window 1** | **0.788** | [0.763, 0.814] | 7,596 | 9,062 | 619 |
+
+Head against head, paired by prompt: residual vs Ridge under our best policy **0.990 [0.988, 0.992]**, faster on 10/10 prompts (74 ms per request);
+under the midterm K=8/LRU policy **0.976 [0.967, 0.984]**, 10/10 (228 ms). Host-side predictor time per request (measured counters, not
+identical scopes): Ridge about 32 ms (CPU), residual about 1.2 ms (GPU graph replay plus score readback), so about 31 of the 74 ms gain under the best policy
+is predictor compute, the rest is better scores. The residual head issued 91 more prefetches per request (619 vs 528) at equal loads.
+CPU replay predicted the same ordering with a smaller gap (modeled time 0.642 vs 0.644 at 768; 0.932 vs 0.935 at 64; validation split).
+Caveats: one capacity (768), 10 prompts, 24 tokens, batch 1; the test split was not used for the head choice; predictor-time counters are host-side
+and the two heads are counted differently (CPU compute vs GPU enqueue plus readback); the 256/64-slot live comparison was not run.
+
+Decision (Dec 11): the residual MLP is now the default head of the policy tooling (`baselines.policy.replay/export --head` default `residual`;
+Ridge reproduces all earlier results with `--head ridge`). Calibrator guard: `benchmarks/capacity_experiment.py:check_adaptive_head`
+rejects a policy file calibrated for the other head. Default artifact: `experiments/policy_artifacts_residual_default_v1.json`. The midterm benchmark
+path is unchanged on purpose. Note that every table above this section was produced with the Ridge head unless a row says residual.
+
+## Belady fix (Dec 11): whole-request future, cheap lookups
+
+The oracle+Belady rows above (0.673 and 0.627 at 768 slots) came from a hybrid implementation and should not be used as the final reference:
+about 47% of its evictions fell back to the default rule (the oracle trace only covered the verify passes, so the prefill forward, where
+a cold cache does about half of its evictions, had no future), and each lookup scanned the resident set in Python (about 0.9 s per request).
+Both made the reference look weaker than a policy with the future readily available would be.
+
+New implementation, `residency/future_belady.py` (opt-in; modes `oraclebel@lru` / `oraclexbel@lru` in `benchmarks/capacity_experiment.py`):
+* The reference run records the routed experts of EVERY MoE layer call of the request, prefill included
+  (`<trace>.full.jsonl`), and the replay uses them as the exact future, split into the same token groups as `execute_routed`.
+* A victim is one masked argmax over the 6,144 (layer, expert) next-use values, advanced incrementally (about 19-22 us, flat in cache size, on
+  CPU; the old lookup was about 260 us at 768 slots). Ties are all optimal with a known future, so the lowest index is taken.
+* Never silent: every replayed call is compared with the recording; a mismatch or an exhausted trace is counted and the request falls back to the
+  default rule, which marks the row `belady_ok=False` and prints a warning. "No evictable resident" (all protected by the planned prefetch set)
+  is the default rule's own answer (skip the prefetch) and is not a failure; the first version got this wrong at 64 slots and the purity
+  check caught it.
+* Tests: `tests/test_future_belady.py`. On CPU the real scheduler with this trace reaches exactly the minimum number of loads computed by an independent
+  Belady implementation (including a prefill that splits into several groups) at 40, 64 and 200 slots.
+
+Live smoke (3 prompts, 1 rep): 768 slots, 8/8 Belady rows pure; 64 slots, 8/8 pure (the first 64-slot attempt, with the bug, is kept in
+`experiments/belady_fix_smoke_v1/slots64_aborted_old_code_no_candidate_bug`). Residual lookup cost is logged per request:
+about 140-175 ms (768 slots, about 3% of the request) and 285-430 ms (64 slots, about 3-4%). The first prompt at 768 slots went from 6,429 ms
+(old hybrid) to 5,630 ms (true Belady), true oracle+Belady loads 6,435 vs 7,227. The final oracle+Belady numbers need the main sweep rerun.

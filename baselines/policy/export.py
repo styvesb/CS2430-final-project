@@ -23,6 +23,7 @@ def main(argv=None):
     p = argparse.ArgumentParser()
     p.add_argument('--dataset', type=Path, default=Path(DATASET))
     p.add_argument('--output', type=Path, required=True)
+    p.add_argument('--head', choices=['ridge', 'residual'], default='residual', help='head whose validation scores fit the calibrator')
     p.add_argument('--policies', required=True, help='JSON {name: {margin, victim_weight, lookahead, controller, cost_ratio}}')
     args = p.parse_args(argv)
     if args.output.exists():
@@ -30,7 +31,9 @@ def main(argv=None):
     data = load_dataset(args.dataset)
     train, evaluation = split_masks(data, 'validation')
     rows, _ = evaluation_rows(data, evaluation, 0)
-    scores = draft_scores(CHECKPOINTS['ridge'], data['X'][rows])
+    from .replay import head_scores
+    scores = head_scores(args.head, data['X'][rows])
+    head_path = str(CHECKPOINTS['ridge']) if args.head == 'ridge' else 'experiments/alternative_predictors_20261128_v1/union_residual_rankloss/best.pt'
     labels = data['Y'][rows].astype(bool)
     calibrator = fit_calibrator(scores, labels)
     train_rows = np.flatnonzero(train); local = {int(g): i for i, g in enumerate(train_rows)}
@@ -39,7 +42,7 @@ def main(argv=None):
     policies = {name: AdaptiveConfig(calibrator, reuse, name=name, **spec).to_json()
                 for name, spec in json.loads(args.policies).items()}
     args.output.write_text(json.dumps(dict(
-        policies=policies, head=CHECKPOINTS['ridge'], head_sha256=sha256(CHECKPOINTS['ridge']),
+        policies=policies, head_name=args.head, head=head_path, head_sha256=sha256(Path(head_path)),
         dataset_sha256=sha256(args.dataset), calibration_passes=len(rows),
         in_sample_ece=reliability(calibrator, scores, labels)[0], reuse_table=list(reuse)), indent=1) + '\n')
     print('Wrote', args.output, 'policies:', list(policies))

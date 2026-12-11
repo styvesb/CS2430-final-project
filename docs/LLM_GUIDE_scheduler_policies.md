@@ -23,7 +23,18 @@ New behaviour is opt-in and lives in:
   (previous-pass, EMA, Ridge+history blend), SPICE-style in `baselines/spice/`. SP-MoE was deleted (does not fit a
   1-layer EAGLE-3 draft; chance-level), SeqMoE/Eliseev skipped (need inputs we lack).
 
-## Named policies in `experiments/policy_artifacts_v1.json` (gitignored; regenerate with `baselines.policy.export`)
+## Default head: whole-pass residual MLP (Ridge stays available)
+Since Dec 11 the default draft head for the policy tooling is the whole-pass residual MLP (`union_residual_rankloss`,
+validation union Recall@8 0.4408 vs Ridge 0.4346, GPU graph readout). Best live (768 slots): residual + calibrated admission + ENU +
+1-layer window is 0.788x the default vs 0.796x with Ridge (paired 0.990 [0.988, 0.992], 10/10 prompts).
+- Replay and export default to `--head residual`; pass `--head ridge` to reproduce every earlier Ridge result.
+- Live mode: `new_resid@<policy>`; Ridge is `new_ridge@<policy>`. Use `experiments/policy_artifacts_residual_default_v1.json`
+  (policies `lru, enu, cal, cal_enu, cal_enu_la1, cal_enu_la2`, calibrated on the residual head). The runner refuses a calibrator fitted
+  for the other head (`head_name` in the file; files without it are Ridge; `policy_artifacts_both_v1.json` is `mixed`, with `resid_*` names).
+- NOT changed: the midterm benchmark path (`residency/system_benchmark.py` heads and its saved results) so the midterm numbers stay reproducible.
+- Only validated live at 768 slots (10 prompts); 64/256 live and the test split were not run for the head comparison.
+
+## Named policies in `experiments/policy_artifacts_v1.json` (Ridge artifact; gitignored; regenerate with `baselines.policy.export --head ridge`)
 `lru` (default decisions), `enu` (ENU eviction only), `cal` (calibrated admission, LRU), `cal_enu` (window 4),
 `cal_enu_la1` (**best**, window 1), `cal_enu_la2`, `cal_enu_ctrl` (adds controller; no gain).
 Modes: `demand@lru` (current default), `demand@enu`, `new_ridge@lru` (midterm K=8 policy), `new_ridge@cal_enu_la1`, etc.
@@ -44,8 +55,8 @@ the `.venv` has unpatched vLLM and will OOM):
 cd /home/ubuntu/cs2430-project
 export OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 VECLIB_MAXIMUM_THREADS=4 PYTHONPATH=benchmarks:.
 .venv-residency/bin/python -u benchmarks/capacity_experiment.py --slots 256 --out experiments/NEW_DIR \
-  --modes demand@lru,demand@enu,new_ridge@cal_enu_la1 --tokens 24 --repeats 2 --prompts 10 \
-  --eviction-rule enu --adaptive-file experiments/policy_artifacts_v1.json
+  --modes demand@lru,demand@enu,new_resid@cal_enu_la1 --tokens 24 --repeats 2 --prompts 10 \
+  --eviction-rule enu --adaptive-file experiments/policy_artifacts_residual_default_v1.json
 .venv/bin/python -m baselines.policy.analyze_live experiments/NEW_DIR --ref demand@lru
 ```
 Always use a new `--out` directory (never overwrite results). Reference scripts: `experiments/policy_live_v1_run.sh`.
@@ -75,3 +86,13 @@ train/val/test), Ridge head `experiments/vpr_prediction_scaling_20261106_v2/1463
   (removing a ~6% slowdown found live). Watch per-request planning time if you change it.
 - The runner asserts token IDs and speculative work equal the reference; a failure there means a bug, not noise.
 - Not tested: `enu_next` (next-pass head eviction; artifact missing), >768 slots, prefill-time prediction, combination with `plan_fast`.
+
+## Oracle / Belady references at 768 slots (live; FIRST VERSION, superseded: see 'Belady fix' in the study report)
+Modes `oracle@lru|enu`, `oraclebel@lru`, `oraclexbel@lru` (always add `@lru` for Belady modes: an ENU-built session otherwise
+masks Belady; check `belady_lookup_calls > 0` in request diagnostics). Ratios vs default: ours 0.797, oracle@enu 0.769,
+oraclebel@lru 0.673, oraclexbel@lru 0.627. Belady is hybrid (about 47% fallback evictions) and costs about 0.9 s/request of host lookup.
+Offline Belady load bound at 768 slots: 254 loads/pass vs 391 for ours (`baselines/policy/belady_bound.py`).
+
+Belady fix (Dec 11): `residency/future_belady.py` records every MoE layer call (prefill included) and replays it as the exact future;
+lookups are vectorised (about 20 us). Use `oraclebel@lru` / `oraclexbel@lru`; a row is only valid if `belady_ok` is true
+(every recorded call replayed, zero fallbacks). Numbers quoted above for oraclebel/oraclexbel come from the old hybrid; rerun them.

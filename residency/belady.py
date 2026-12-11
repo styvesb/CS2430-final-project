@@ -32,7 +32,7 @@ class FutureAccessIndex:
         self.positions = {key: tuple(value) for key, value in positions.items()}
 
     @classmethod
-    def from_records(cls, records, capacity=64):
+    def from_records(cls, records, capacity=64, any_capacity=False):
         # Current validated trace excludes prefill/unsupported initial forwards.
         # Do not invent next uses across unknown intermediate/request boundaries.
         if not records or {r['request'] for r in records} != {0}:
@@ -46,7 +46,7 @@ class FutureAccessIndex:
                     or not 1 <= identity['target_start'] - previous['target_start'] <= 3):
                 raise ValueError('Belady cannot cross missing/unsupported future trace steps')
             previous = identity
-        if capacity not in (8,64):
+        if capacity not in (8,64) and not any_capacity:   # any_capacity: opt-in for the capacity study
             raise ValueError('Future trace requires 8 or 64 slots')
         accesses=[];group_epochs={}
         for pass_index,row in enumerate(records):

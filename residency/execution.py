@@ -36,6 +36,9 @@ def execute_routed(scheduler, layer_id, hidden_states, topk_weights, topk_ids, k
     trace = getattr(scheduler, 'oracle_trace', None)
     if trace is not None:
         trace.layer(layer_id, rows)
+    full_trace = getattr(scheduler, 'full_trace', None)       # opt-in whole-request trace for Belady (residency/future_belady.py)
+    if full_trace is not None:
+        full_trace.layer(layer_id, rows)
     if xt.active():
         xt.routing(layer_id, rows, topk_weights)
         xt.cache_snapshot(scheduler.cache, 'routed_layer_entry', locked=sorted(scheduler.locked), protected=sorted(scheduler.protected))
@@ -77,6 +80,8 @@ def execute_routed(scheduler, layer_id, hidden_states, topk_weights, topk_ids, k
             scheduler.release_experts()
             start = end
         scheduler.finish_layer(layer_id)
+        if full_trace is not None:
+            full_trace.finish_call()
     except Exception:
         scheduler.abort_pass()
         raise
