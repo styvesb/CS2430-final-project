@@ -181,6 +181,7 @@ class CapacityWorker(SystemWorker):
         # ('new_mlp+h:16:0.85:1') combines its score with the scheduler's use rate (weights from step25_combiner).
         # A fifth field is the limit at the start of a pass ('new_mlp:16:0.85:1:8').
         # A sixth field gates prefetch: only in a pass that follows a pass with at least that many loads ('new_mlp:16:0.85:1::200').
+        mode, _, adaptive_policy = mode.partition('@')   # opt-in 'head@policy': adaptive admission (residency/adaptive.py)
         mode, budget, floor, rate, burst, gate = (mode.split(':') + ['', '', '', '', ''])[:6]
         # step29: a '+g' suffix ('dual+g:16:0.85:1', 'oraclexn+g:32:0.5:1') lets the eviction estimate read the current-pass
         # scores for layers that have not run yet (scheduler.evict_pass_scores, prototype worktree 7).
@@ -279,9 +280,30 @@ class CapacityWorker(SystemWorker):
         e.configure_guidance(guided)
         self.model_runner._proposal_tracker()
         assert preserve or len(e.cache.resident) == 0
-        return dict(setup=setup, carried_residents=len(e.cache.resident), capacity=e.cache.capacity, residency_file=residency.__file__,
+        from residency import adaptive
+        adaptive.uninstall(e.scheduler)       # every request starts from the default scheduler; a no-op unless a policy ran before
+        adaptive_setup = None
+        if adaptive_policy:
+            if not hasattr(self, '_adaptive_configs'):
+                with open(os.environ['VPR_ADAPTIVE_FILE']) as f:
+                    self._adaptive_configs = {k: adaptive.AdaptiveConfig.from_json(v) for k, v in json.load(f)['policies'].items()}
+            config = self._adaptive_configs[adaptive_policy]
+            assert guided or not config.admission, 'adaptive admission needs a predictor mode'
+            adaptive.install(e.scheduler, config)
+            adaptive_setup = dict(policy=adaptive_policy, admission=config.admission, eviction_rule=e.scheduler.eviction_rule, margin=config.margin, cost_ratio=config.cost_ratio,
+                                  victim_weight=config.victim_weight, lookahead=e.scheduler.lookahead, controller=config.controller)
+        return dict(setup=setup, adaptive=adaptive_setup, carried_residents=len(e.cache.resident), capacity=e.cache.capacity, residency_file=residency.__file__,
                     predictor='dual' if dual else mode if mode in self._heads else None,
                     oracle=e.oracle_trace.diagnostics() if e.oracle_trace else None)
+
+
+def _adaptive_diagnostics(self):
+    from residency import adaptive
+    e = self.model_runner.get_model()._residency_execution
+    return adaptive.diagnostics(e.scheduler)
+
+
+CapacityWorker.adaptive_diagnostics = _adaptive_diagnostics
 
 
 class LinkLogWorker(CapacityWorker):
@@ -487,6 +509,7 @@ def main():
     p.add_argument("--async-remap", action="store_true")
     p.add_argument("--next-head-gpu", action="store_true", help="VPR_NEXT_HEAD_GPU=1: evaluate the next-pass head on the GPU")
     p.add_argument("--mlp-head-gpu", action="store_true", help="VPR_MLP_HEAD_GPU=1: evaluate the MLP head on the GPU")
+    p.add_argument('--adaptive-file', default=None, help="JSON with 'policies': {name: AdaptiveConfig json}; enables modes 'head@name' (opt-in)")
     p.add_argument('--eviction-rule', default='lru', choices=['lru', 'enu', 'enu_next'])
     p.add_argument('--eviction-decay', type=float, default=0.9)
     p.add_argument('--page-slots', type=int, default=0, help='split the pool into pages of this many slots (0 = one pool)')
@@ -494,7 +517,8 @@ def main():
     assert a.gamma == 2 or a.modes == 'demand', 'only demand mode is defined for other speculation depths'
     modes = a.modes.split(','); lengths = [int(x) for x in a.tokens.split(',')]
     repeats = [int(x) for x in a.repeats.split(',')]; counts = [int(x) for x in a.prompts.split(',')]
-    assert len(lengths) == len(repeats) == len(counts) and all(m.split(':')[0].removesuffix('+g') in ('demand', 'oracle', 'oraclex', 'oraclexn', 'next_ridge', 'dual') or m.split(':')[0].removesuffix('+h') in HEADS for m in modes)
+    assert all(('@' not in m) or a.adaptive_file for m in modes), "'head@policy' modes need --adaptive-file"
+    assert len(lengths) == len(repeats) == len(counts) and all(m.partition('@')[0].split(':')[0].removesuffix('+g') in ('demand', 'oracle', 'oraclex', 'oraclexn', 'next_ridge', 'dual') or m.partition('@')[0].split(':')[0].removesuffix('+h') in HEADS for m in modes)
     out = a.out.resolve(); out.mkdir(parents=True, exist_ok=False)
     if a.timeline: (out / 'timeline').mkdir()
     for key in ('OPENBLAS_NUM_THREADS', 'OMP_NUM_THREADS', 'VECLIB_MAXIMUM_THREADS'): assert os.getenv(key) == '4'
@@ -515,10 +539,12 @@ def main():
     else: os.environ.pop('VPR_PREFETCH_LOOKAHEAD', None)
     os.environ['VPR_EVICTION_RULE'] = a.eviction_rule; os.environ['VPR_EVICTION_DECAY'] = str(a.eviction_decay)
     for key in ('VLLM_RESIDENCY_ORACLE_RECORD', 'VLLM_RESIDENCY_ORACLE_REPLAY', 'CS2430_TRACE_DIR'): os.environ.pop(key, None)
+    if a.adaptive_file: os.environ['VPR_ADAPTIVE_FILE'] = str(Path(a.adaptive_file).resolve())
+    else: os.environ.pop('VPR_ADAPTIVE_FILE', None)
     import residency
     root = Path(residency.__file__).resolve().parents[1]
     git = lambda *args: subprocess.run(['git', '-C', str(root), *args], capture_output=True, text=True).stdout
-    bases = {m.split(':')[0].removesuffix('+h').removesuffix('+g') for m in modes}
+    bases = {m.partition('@')[0].split(':')[0].removesuffix('+h').removesuffix('+g') for m in modes}
     if 'dual' in bases: bases |= {'new_mlp', 'next_ridge'}
     artifacts = {m: dict(path=str(Path(HEADS[m]).resolve()), sha256=sha(HEADS[m])) for m in sorted(bases) if m in HEADS}
     if 'next_ridge' in bases: artifacts['next_ridge'] = dict(path=str(Path(NEXT_HEAD).resolve()), sha256=sha(NEXT_HEAD))
@@ -539,7 +565,7 @@ def main():
                   repeats=repeats, prompt_counts=counts, cache_state='cold before each request', gamma=a.gamma, relaxed_speculation_check=os.getenv('VPR_RELAX_SPECULATION_CHECK') == '1', linklog_prompts=a.linklog, timeline_prompts=a.timeline, plan_fast=a.plan_fast, lookahead=a.lookahead or None, seed=2430, threads=4,
                   gpu_memory_utilization=a.gpu_memory_utilization, residency_file=residency.__file__, source_root=str(root),
                   source_head=git('rev-parse', 'HEAD').strip(), source_diff_sha256=hashlib.sha256(git('diff', '--', 'residency').encode()).hexdigest(),
-                  source_diff_stat=git('diff', '--stat', '--', 'residency'), script_sha256=sha(__file__), artifacts=artifacts,
+                  source_diff_stat=git('diff', '--stat', '--', 'residency'), script_sha256=sha(__file__), artifacts=artifacts, adaptive_file=dict(path=a.adaptive_file, sha256=sha(a.adaptive_file)) if a.adaptive_file else None,
                   midterm_reference_prompts=len(midterm), argv=sys.argv)
     (out / 'config.json').write_text(json.dumps(config, indent=2) + '\n')
     from vllm import LLM, SamplingParams
@@ -574,6 +600,7 @@ def main():
                        cache_state='warm' if preserve else 'cold')
             if timeline is not None: row['timeline'] = timeline
             row['diagnostics'] = llm.llm_engine.collective_rpc('system_diagnostics')[0]
+            if '@' in mode: row['adaptive'] = llm.llm_engine.collective_rpc('adaptive_diagnostics')[0]
             e = row['diagnostics']['measurement']['execution']
             audit_accounting(e, e['expert_slot_bytes'])
             assert e['cache_capacity'] == a.slots and e['peak_occupancy'] <= a.slots and e['transfer_mode'] == 'async'

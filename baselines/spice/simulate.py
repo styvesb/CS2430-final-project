@@ -97,7 +97,9 @@ def _store(capacity):
 
 
 def simulate(routing, segments, *, capacity, pass_scores=None, layer_ahead=None,
-             lookahead=4, predicted_per_layer=8, l_min=2, tau=0.7, update='replace'):
+             lookahead=4, predicted_per_layer=8, l_min=2, tau=0.7, update='replace',
+             prefetch_min_score=None, adaptive=None, eviction_rule=None, eviction_decay=None,
+             per_segment=False):
     """Replay passes; return load/hit counts summed over all segments.
 
     routing: (n, 3, 48, 8). segments: iterables of row indices; each starts cold.
@@ -117,12 +119,30 @@ def simulate(routing, segments, *, capacity, pass_scores=None, layer_ahead=None,
         raise ValueError('pass_scores must be (n, 48, 128)')
     store = _store(capacity)
     totals, depths = Counter(), Counter()
-    for segment in segments:
+    per = []                                 # opt-in: (mandatory, speculative, passes) loads of every segment
+    for index, segment in enumerate(segments):
         cache = ExpertCache(store)
-        scheduler = LayerAheadScheduler(cache, layers=LAYERS, experts=EXPERTS, lookahead=lookahead,
-                                        predicted_per_layer=predicted_per_layer)
+        saved = {k: os.environ.get(k) for k in ('VPR_EVICTION_RULE', 'VPR_EVICTION_DECAY')}
+        if eviction_rule is not None:        # opt-in expected-next-use eviction ('enu'); default LRU untouched
+            os.environ['VPR_EVICTION_RULE'] = eviction_rule
+            if eviction_decay is not None:
+                os.environ['VPR_EVICTION_DECAY'] = str(eviction_decay)
+        try:
+            scheduler = LayerAheadScheduler(cache, layers=LAYERS, experts=EXPERTS, lookahead=lookahead,
+                                            predicted_per_layer=predicted_per_layer)
+        finally:
+            for k, v in saved.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+        if adaptive is not None:             # opt-in adaptive admission; config or callable(segment_index) -> config
+            from residency.adaptive import install
+            install(scheduler, adaptive(index) if callable(adaptive) else adaptive)
         scheduler.score_tie_rule = 'expert_id'
         scheduler.update = update
+        if prefetch_min_score is not None:   # drop selected experts scoring below this (per layer)
+            scheduler.prefetch_min_score = float(prefetch_min_score)
         for row in segment:
             scheduler.begin_pass(None if pass_scores is None else pass_scores[row])
             for layer in range(LAYERS):
@@ -148,7 +168,11 @@ def simulate(routing, segments, *, capacity, pass_scores=None, layer_ahead=None,
         totals['speculative_loads'] += scheduler.metrics['speculative_loads']
         totals['speculative_used'] += counts['speculative_unique_used']
         totals['segments'] += 1
-    return summarize(totals, capacity, depths)
+        per.append((scheduler.metrics['mandatory_loads'], scheduler.metrics['speculative_loads'], len(segment)))
+    result = summarize(totals, capacity, depths)
+    if per_segment:
+        result['segment_loads'] = per
+    return result
 
 
 def summarize(totals, capacity, depths=None):
