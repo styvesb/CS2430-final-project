@@ -548,6 +548,7 @@ def main():
     p.add_argument('--repeats', default='2,1', help='measured repetitions per token length')
     p.add_argument('--prompts', default='10,5', help='number of benchmark prompts per token length')
     p.add_argument('--gpu-memory-utilization', type=float, default=0.5)
+    p.add_argument('--kv-cache-memory-bytes', type=int, default=None, help='fixed KV-cache size; needed for very large expert caches (overrides utilization-based sizing)')
     p.add_argument('--warm', action='store_true', help='per mode, run the prompts as one sequence without clearing the cache between requests')
     p.add_argument('--group-fastpath', action='store_true')
     p.add_argument('--gamma', type=int, default=2, help='speculative tokens per proposal (heads and oracle exist for 2 only); 0 = no speculation')
@@ -615,7 +616,7 @@ def main():
             r = json.loads(line); midterm.setdefault(r['prompt_id'], r['token_ids'])
     config = dict(protocol="bottleneck-capacity-v1", next_head_gpu=a.next_head_gpu, mlp_head_gpu=a.mlp_head_gpu, prompt_source=prompt_source, group_fastpath=a.group_fastpath, async_remap=a.async_remap, eviction_rule=a.eviction_rule, eviction_decay=a.eviction_decay if a.eviction_rule != 'lru' else None, warm_sequence=a.warm, page_slots=a.page_slots, pages=a.slots // a.page_slots if a.page_slots else 1, slots=a.slots, cache_bytes=a.slots * SLOT_BYTES, modes=modes, token_lengths=lengths,
                   repeats=repeats, prompt_counts=counts, cache_state='cold before each request', gamma=a.gamma, relaxed_speculation_check=os.getenv('VPR_RELAX_SPECULATION_CHECK') == '1', linklog_prompts=a.linklog, timeline_prompts=a.timeline, plan_fast=a.plan_fast, lookahead=a.lookahead or None, seed=2430, threads=4,
-                  gpu_memory_utilization=a.gpu_memory_utilization, residency_file=residency.__file__, source_root=str(root),
+                  gpu_memory_utilization=a.gpu_memory_utilization, kv_cache_memory_bytes=a.kv_cache_memory_bytes, residency_file=residency.__file__, source_root=str(root),
                   source_head=git('rev-parse', 'HEAD').strip(), source_diff_sha256=hashlib.sha256(git('diff', '--', 'residency').encode()).hexdigest(),
                   source_diff_stat=git('diff', '--stat', '--', 'residency'), script_sha256=sha(__file__), artifacts=artifacts, adaptive_file=dict(path=a.adaptive_file, sha256=sha(a.adaptive_file)) if a.adaptive_file else None,
                   midterm_reference_prompts=len(midterm), argv=sys.argv)
@@ -627,6 +628,7 @@ def main():
     try:
         llm = LLM(model='models/qwen3-target', dtype='bfloat16', enforce_eager=True, max_num_seqs=1,
                   max_model_len=512, max_num_batched_tokens=512, gpu_memory_utilization=a.gpu_memory_utilization, async_scheduling=False,
+                  **({'kv_cache_memory_bytes': a.kv_cache_memory_bytes} if a.kv_cache_memory_bytes else {}),
                   enable_prefix_caching=False, kernel_config={'moe_backend': 'triton'}, seed=2430,
                   speculative_config=dict(method='eagle3', model='models/eagle3-draft', num_speculative_tokens=a.gamma, enable_adaptive_verification=False) if a.gamma else None,
                   worker_extension_cls='capacity_experiment.TimelineWorker')

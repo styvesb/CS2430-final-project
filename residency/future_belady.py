@@ -151,6 +151,10 @@ class FullForwardTrace:
         if not mandatory:
             for l, e in scheduler.protected:
                 mask[l * E + e] = False
+        if getattr(scheduler.cache, 'pages', 1) > 1:      # paged pool: only residents of the admitted key's page can be evicted
+            if scheduler._victim_for is None:
+                return None
+            mask &= scheduler._page_masks[scheduler.cache.store.page_of(scheduler._victim_for)]
         if not mask.any():
             return NO_CANDIDATE
         # Among equally distant keys (typically 'never used again') every choice is optimal when the future is known, so the

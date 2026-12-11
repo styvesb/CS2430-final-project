@@ -96,3 +96,11 @@ Offline Belady load bound at 768 slots: 254 loads/pass vs 391 for ours (`baselin
 Belady fix (Dec 11): `residency/future_belady.py` records every MoE layer call (prefill included) and replays it as the exact future;
 lookups are vectorised (about 20 us). Use `oraclebel@lru` / `oraclexbel@lru`; a row is only valid if `belady_ok` is true
 (every recorded call replayed, zero fallbacks). Numbers quoted above for oraclebel/oraclexbel come from the old hybrid; rerun them.
+
+## Final live sweep (Dec 11)
+
+See `docs/results/final_sweep.md`: live latency vs cache size (1%-48% of experts) for default, ENU only, midterm K=8, ours and
+oracle+Belady, ablation, held-out prompts, time breakdown. Re-run: `experiments/sweep_main_run.sh` (about 8.5 h, writes new
+directories only), then `benchmarks/sweep_analysis.py` and `benchmarks/sweep_figures.py`. Capacities above 1,023 slots need
+`--page-slots 992 --kv-cache-memory-bytes 2147483648` (kernel limit of 1,023 experts per call). Do not run CPU replays while
+live sessions run: they inflate host-bound timings by up to 2x.

@@ -58,6 +58,31 @@ def run(trace_path, calls, capacity):
     return cache, scheduler, trace
 
 
+class PagedBeladyTests(unittest.TestCase):
+    def test_victim_never_leaves_the_admitted_keys_page(self):
+        import types
+        import numpy as np
+        calls = make_calls(11, forwards=3, prefill_rows=4)
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / 't.jsonl'
+            write_trace(path, calls)
+            trace = FullForwardTrace(path, 'replay').prepare(40)
+        trace.reset()
+        trace.layer(calls[0]['l'], calls[0]['rows'])
+        mask = np.zeros(LAYERS * EXPERTS, dtype=bool)
+        mask[:] = True                                    # every key resident: both pages offer candidates
+        page_masks = [np.arange(LAYERS * EXPERTS) // EXPERTS < 24, np.arange(LAYERS * EXPERTS) // EXPERTS >= 24]
+        for admitted in ((3, 5), (40, 7)):
+            page = 0 if admitted[0] < 24 else 1
+            store = types.SimpleNamespace(page_of=lambda key: 0 if key[0] < 24 else 1)
+            sched = types.SimpleNamespace(cache=types.SimpleNamespace(pages=2, resident_mask=mask.copy(), store=store),
+                                          locked=set(), protected=set(), belady_group_index=0, _victim_for=admitted, _page_masks=page_masks)
+            victim = trace.victim(sched, True)
+            self.assertEqual(store.page_of(victim), page)
+        sched._victim_for = None
+        self.assertIsNone(trace.victim(sched, True))
+
+
 class FutureBeladyTests(unittest.TestCase):
     def test_reference_matches_exhaustive_optimum(self):
         for seq in ([{1}, {2}, {3}, {1}, {2}, {4}, {1}], [{1, 2}, {3}, {1}, {2, 3}, {4}, {1, 2}]):
