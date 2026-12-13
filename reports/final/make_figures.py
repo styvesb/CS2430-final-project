@@ -107,24 +107,30 @@ def fig_main(rows, spice_proj):
 
 
 def fig_ablation(rows):
+    """Grouped horizontal bars: % faster than the default for each ablation step (top, cumulative) and reference (shaded)."""
     ladder = [('new_resid@lru', 'Draft top-8, LRU'), ('new_resid@resid_cal', '+ calibrated admission'),
-              ('new_resid@resid_cal_enu', '+ ENU eviction'), (ADM, '+ 1-layer window'), (OURS, '+ learned eviction (ours)'),
-              ('new_ridge@cal_enu_la1', 'Admission + ENU, ridge head'), ('demand@enu', 'ENU only (no draft)'),
-              ('oraclexbel@lru', 'Oracle + Belady')]
+              ('new_resid@resid_cal_enu', '+ ENU eviction'), (ADM, '+ 1-layer window'), (OURS, '+ learned eviction = ours')]
+    refs = [('demand@enu', 'ENU only (no draft)'), ('new_ridge@cal_enu_la1', 'Adm. + ENU, ridge head'), ('oraclexbel@lru', 'Oracle + Belady')]
+    items = ladder + refs
     caps = [s for s in (123, 492, 1984) if get(rows, kind='live', tokens=24, slots=s, mode='new_resid@resid_cal')]
-    cols = {123: '#0072B2', 492: '#D55E00', 1984: '#009E73'}
-    fig, ax = plt.subplots(figsize=(3.4, 2.2))
-    y = np.arange(len(ladder))[::-1]
-    off = np.linspace(-.22, .22, len(caps))
-    for o, s in zip(off, caps):
+    cols = {123: '#9ecae1', 492: '#D55E00', 1984: '#4a4a4a'}
+    fig, ax = plt.subplots(figsize=(3.4, 2.6))
+    n, h = len(items), .26
+    y = np.arange(n)[::-1].astype(float)
+    y[len(ladder):] -= .5                                   # gap between ablation steps and references
+    ax.axhspan(y[-1] - .55, y[len(ladder)] + .55, color='#f0f0f0', zorder=0)
+    for j, s in enumerate(caps):
         pts = {r['mode']: r for r in get(rows, kind='live', tokens=24, slots=s)}
-        xs = [pts[m]['ratio'] for m, _ in ladder]
-        lo = [pts[m]['ratio'] - pts[m]['ci_lo'] for m, _ in ladder]; hi = [pts[m]['ci_hi'] - pts[m]['ratio'] for m, _ in ladder]
-        ax.errorbar(xs, y + o, xerr=[lo, hi], fmt='o', ms=3, color=cols[s], capsize=1.5, elinewidth=.8, label=f'{pct(s):.0f}% resident')
-    ax.axvline(1.0, color='#555555', lw=.8, ls='--')
-    ax.set_yticks(y); ax.set_yticklabels([n for _, n in ladder])
-    ax.set_xlabel('Latency ratio to default (95% CI)'); ax.grid(alpha=.25, axis='x', lw=.5)
-    ax.legend(frameon=False, loc='center left', bbox_to_anchor=(0.0, 0.42), fontsize=6.5)
+        v = np.array([100 * (1 - pts[m]['ratio']) for m, _ in items])
+        lo = np.array([100 * (1 - pts[m]['ci_hi']) for m, _ in items]); hi = np.array([100 * (1 - pts[m]['ci_lo']) for m, _ in items])
+        yy = y + (1 - j) * h
+        ax.barh(yy, v, height=h, color=cols[s], label=f'{pct(s):.0f}% resident', zorder=2)
+        ax.errorbar(v, yy, xerr=[v - lo, hi - v], fmt='none', ecolor='#222222', elinewidth=.6, capsize=1, zorder=3)
+    ax.axvline(0, color='#555555', lw=.8)
+    ax.set_yticks(y); ax.set_yticklabels([n_ for _, n_ in items])
+    ax.get_yticklabels()[len(ladder) - 1].set_fontweight('bold')
+    ax.set_xlabel('Faster than the default (%), 95% CI'); ax.grid(alpha=.25, axis='x', lw=.5)
+    ax.legend(frameon=False, loc='upper right', fontsize=6.5)
     save(fig, 'fig_ablation')
 
 
