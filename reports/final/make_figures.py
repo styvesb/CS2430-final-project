@@ -212,7 +212,7 @@ def fig_hitrate(replay_dirs):
     ax.scatter([28.6], [84.3], marker='X', s=28, facecolors='none', edgecolors='#999999', label='LRU in SPICE (published)')
     ax.set_xlabel('Experts resident on GPU (% of all experts)'); ax.set_ylabel('Expert hit rate (%)')
     ax.set_xlim(0, 50); ax.set_ylim(0, 100); ax.grid(alpha=.25, lw=.5)
-    ax.legend(frameon=False, fontsize=5.8, loc='lower right', ncol=1)
+    ax.legend(frameon=False, fontsize=5.8, loc='upper center', bbox_to_anchor=(.45, -.28), ncol=2, columnspacing=.8, handletextpad=.3)
     save(fig, 'fig_hitrate')
 
 
