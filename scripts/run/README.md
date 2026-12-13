@@ -4,10 +4,15 @@ Copies of the scripts behind the final report's live results. Run from the repos
 runtime environment (`.venv-residency`). Each session loads the model (about 9 minutes) and writes a new directory under
 `experiments/`, refusing to overwrite an existing one.
 
-- `sweep_main_run.sh`: main capacity sweep (default LRU, ENU only, draft top-8, ours, oracle+Belady), about 8.5 GPU-hours.
+- `sweep_main_run.sh`: main capacity sweep (default LRU, ENU only, draft top-8, admission + ENU, oracle+Belady) at seven
+  sizes plus held-out sessions at 4% and 16%, about 7 GPU-hours.
+- `sweep_fine_run.sh`: the same protocol at four more sizes (6%, 10%, 12%, 14%), about 2 GPU-hours.
+- `sweep_heldout614_run.sh`: held-out session at 10%, about 1 GPU-hour.
+- `sweep_final_run.sh`: our policy (admission + learned eviction, `+lrn`) with the default at all eleven sizes, about
+  4 GPU-hours.
 - `live_learned_run.sh`: learned draft-informed eviction (`+lrn`) and its no-draft control (`+lrnnd`) at 4%, 10% and 16%
-  of experts on held-out prompts, about 3.6 GPU-hours.
-- `policy_artifacts_sweep_v1.json`: the frozen admission policies (calibrators, reuse tables) used by both scripts.
+  of experts on held-out prompts, about 3.5 GPU-hours.
+- `policy_artifacts_sweep_v1.json`: the frozen admission policies (calibrators, reuse tables) used by all scripts.
 
 Not in git (too large or generated; copy them from the original instance or regenerate):
 - model weights under `models/` and the vLLM fork under `runtime/vllm` (submodule, see `scripts/setup_residency_env.py`);

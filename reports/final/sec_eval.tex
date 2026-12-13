@@ -12,7 +12,7 @@ We test four hypotheses. \textbf{H1}: residency scheduling reduces latency over 
 \end{figure*}
 
 \subsection{Experimental Setup}
-\textbf{Machine and protocol.} One NVIDIA L40S (46\,GiB, AWS g6e.2xlarge), Qwen3-30B-A3B in BF16 with the EAGLE-3 draft, batch size 1, greedy decoding, cold expert cache at the start of every request. Ten fixed prompts outside every dataset split each generate 24 tokens. Cache sizes range from 1\% to 48\% of the experts (61 to 2{,}976 slots, eleven sizes). Policies run interleaved per prompt with the default, with a warm-up and three measured repetitions. For H2 and H4 we also use 30 prompts from the test split of our 500-prompt workload, never used for any design choice, at 24 tokens (and five of them at 96 tokens), with every model and setting frozen beforehand.
+\textbf{Machine and protocol.} One NVIDIA L40S (48\,GB, AWS g6e.4xlarge), Qwen3-30B-A3B in BF16 with the EAGLE-3 draft, batch size 1, greedy decoding, cold expert cache at the start of every request. Ten fixed prompts outside every dataset split each generate 24 tokens. Cache sizes range from 1\% to 48\% of the experts (61 to 2{,}976 slots, eleven sizes). Policies run interleaved per prompt with the default, with a warm-up and three measured repetitions. For H2 and H4 we also use 30 prompts from the test split of our 500-prompt workload, never used for any design choice, at 24 tokens (and five of them at 96 tokens), with every model and setting frozen beforehand.
 
 \textbf{Statistics and checks.} We report the paired latency ratio of a policy to a reference over the same prompts (lower is faster), with a 95\% bootstrap interval over prompts (10{,}000 resamples). Other CPU-heavy jobs were paused during live sessions. Every measured request of every policy reproduced the default's output tokens exactly.
 
@@ -26,7 +26,7 @@ We test four hypotheses. \textbf{H1}: residency scheduling reduces latency over 
 \begin{figure}[t]
 \centering
 \includegraphics[width=\columnwidth]{figures/fig_ablation.pdf}
-\caption{Ablation (live, benchmark prompts): how much faster than the default each configuration is, at 2\%, 8\% and 32\% of experts (95\% CIs). The first five rows add one component at a time, ending with our policy (bold). Shaded rows are references: ENU eviction alone, our admission with a linear (ridge) draft head, and the oracle.}
+\caption{Ablation (live, benchmark prompts): how much faster than the default each configuration is, at 2\%, 8\% and 32\% of experts (95\% CIs). The first five rows use our draft head (\cref{sec:design}) and add one component at a time, ending with our policy (bold). Shaded rows are references: ENU eviction alone, admission + ENU with the linear (ridge) head, and the oracle.}
 \label{fig:ablation}
 \end{figure}
 
@@ -50,7 +50,7 @@ Cache & Replay & Live, with draft & Live, no draft \\
 \end{table}
 
 \begin{table*}[t]
-\caption{Modeled time relative to the default in CPU replay (validation split; lower is better; bold: best per column). Same scheduler, window and cost model for every row; the SPICE-style rows are not charged for their predictor's GPU time. Replay overstates gains (\cref{fig:replay-live}), so read it as a ranking.}
+\caption{Modeled time relative to the default in CPU replay (validation split; lower is better; bold: best per column). Same scheduler and cost model for every row; SPICE-style rows exclude their predictor's GPU time. Replay overstates gains (\cref{fig:replay-live}); read it as a ranking.}
 \label{tab:replay}
 \centering
 \small
@@ -60,14 +60,14 @@ Cache & Replay & Live, with draft & Live, no draft \\
 \begin{figure}[t]
 \centering
 \includegraphics[width=\columnwidth]{figures/fig_hitrate.pdf}
-\caption{Expert hit rate (share of required experts resident when needed) against the share of experts on the GPU. Solid: our replay on validation passes. Hollow: numbers published by SeqMoE (average over four models, single-token decoding), SP-MoE (DeepSeek-V2-Lite) and SPICE (Qwen2-57B-A14B). Models, hardware and verification width differ, so only trends compare. \cref{tab:published} lists the values.}
+\caption{Expert hit rate (share of required experts resident when needed) against the share of experts on the GPU. Solid: our replay on validation passes. Hollow: numbers published by SeqMoE (reported average, standard decoding), SP-MoE (DeepSeek-V2-Lite) and SPICE (100 minus its fallback rate; Qwen2-57B-A14B, inferred). Models, hardware and verification width differ, so only trends compare. \cref{tab:published} lists the values.}
 \label{fig:hitrate}
 \end{figure}
 
 \begin{table}[t]
-\caption{Expert hit rates (\%) published by other papers next to ours at the nearest cache size (our replay on validation passes; ours is evaluated at the size in parentheses where it differs). Models, hardware and verification width differ, so only trends compare.}
+\caption{Expert hit rates (\%) published by other papers (SPICE: 100 minus its fallback rate) next to ours at the nearest cache size (our replay on validation passes, at the size in parentheses). Setups differ, so only trends compare.}
 \label{tab:published}
-\centering\scriptsize\setlength{\tabcolsep}{3pt}
+\centering\scriptsize\setlength{\tabcolsep}{2.8pt}
 \input{tables/tab_published}
 \end{table}
 
@@ -80,13 +80,13 @@ Cache & Replay & Live, with draft & Live, no draft \\
 \textbf{The draft helps twice.} Relative to ENU alone, calibrated admission is 1.3--2.5\% faster from 1\% to 16\% of experts, and replacing ENU with the learned draft-informed eviction gives a further 0.7--4.9\% from 2\% to 16\% (no gain at 1\%, 1\% at 32\%). Together the draft makes our policy 3--6\% faster than ENU alone from 1\% to 16\% (\cref{tab:draftvalue}). At 48\% nothing helps: little remains to prefetch or to evict well.
 
 
-\textbf{The eviction gain comes from the draft.} \cref{tab:learned} isolates the learned eviction on held-out prompts, with both variants in the same session. \textbf{The same model trained without the draft scores is not faster than ENU at any size}, so the gain is not from learning an eviction rule from history; the draft-informed model needs 3--7\% fewer expert copies. The live gain is several times smaller than replay predicts: replay counts only copies, while live requests also spend time on computation and host work that fewer copies do not remove, and the model's own host cost counts. A first, straightforward implementation (\cref{sec:learned}) cost about 1\,s per request and was no faster than ENU; only the cheaper version shows a gain.
+\textbf{The eviction gain comes from the draft.} \cref{tab:learned} isolates the learned eviction on held-out prompts, with both variants in the same session. \textbf{The same model trained without the draft scores is not faster than ENU eviction at any size}, so the gain is not from learning an eviction rule from history; the draft-informed model needs 3--7\% fewer expert copies. The live gain is several times smaller than replay predicts: replay counts only copies, while live requests also spend time on computation and host work that fewer copies do not remove, and the model's own host cost counts. A first, straightforward implementation (\cref{sec:learned}) cost about 1\,s per request and was no faster than ENU eviction; only the cheaper version shows a gain.
 
 \subsection{H3: Comparison with Other Approaches and the Oracle}
 \label{sec:h3}
 
 
-\textbf{Reimplemented baselines.} In \cref{tab:replay}, which compares the replay-only baselines of \cref{sec:design}, \textbf{ours has the lowest modeled time at every size}. History-based predictors are often slower than demand loading: too few of their prefetches are used to pay for the copies. SPICE-style is the most accurate predictor, but it prefetches many experts one layer ahead under LRU and gains little; even with ENU it trails ENU alone, and it would also need 4.6\,ms of GPU time per layer that replay does not charge.
+\textbf{Reimplemented baselines.} In \cref{tab:replay}, which compares the replay-only baselines of \cref{sec:design}, \textbf{ours has the lowest modeled time at every size}. History-based predictors are often slower than demand loading: too few of their prefetches are used to pay for the copies. SPICE-style is the most accurate predictor, but it prefetches many experts one layer ahead under LRU and gains little; even with ENU it trails ENU alone, and our reimplementation needs 4.6\,ms of GPU time per layer, not charged in replay.
 
 
 \textbf{Published systems.} Published speedups use other systems, models and GPUs, so we compare hit rates instead (\cref{tab:published}, \cref{fig:hitrate}). SeqMoE~\cite{wang2026seqmoe} reaches higher hit rates than our policy at every residency it reports. Part of the difference is the workload: a verification pass of three positions needs about twice as many distinct experts per layer as single-token decoding, and our LRU baseline is weaker. Hit rate is also not latency: draft top-8 has a higher hit rate than ours at 1\% resident yet is slower than the default, because a prefetched hit still costs a copy.
@@ -98,4 +98,4 @@ Cache & Replay & Live, with draft & Live, no draft \\
 On the 30 held-out test-split prompts our policy is faster than the default at all three sizes tested, by about as much as on the benchmark prompts or more (\cref{tab:heldout}), and at 96 tokens the gains are similar or larger, so they do not fade with longer outputs. The draft's benefit over ENU alone, 5--7\% at these sizes, is slightly larger than on the benchmark prompts (\cref{tab:draftvalue}).
 
 \subsection{Summary}
-Our policy is lossless and faster than the default up to 32\% of experts resident, with the best result at about 10\% of the experts (29\% faster). Eviction provides most of the gain. The draft adds 3--6\% over the best no-draft rule we tested, in two ways: calibrated admission and a learned eviction rule whose benefit a no-draft control does not reproduce. An exact-future oracle remains far ahead.
+Our policy is lossless and faster than the default up to 32\% of experts resident, with the best result at about 10\% of the experts (29\% faster). Eviction provides most of the gain. Up to 16\% resident, the draft adds 3--6\% over the best no-draft rule we tested, in two ways: calibrated admission and a learned eviction rule whose benefit a no-draft control does not reproduce. An exact-future oracle remains far ahead.
