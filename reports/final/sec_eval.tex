@@ -2,12 +2,12 @@
 \section{Evaluation}
 \label{sec:eval}
 
-We test five hypotheses. \textbf{H1}: residency scheduling reduces latency over demand loading with LRU, by an amount that depends on cache size. \textbf{H2}: most of the reduction comes from eviction, not from draft-based prediction. \textbf{H3}: the draft can also improve eviction itself. \textbf{H4}: our policy beats the other approaches we can run under the same conditions, but a large gap to an exact-future oracle remains. \textbf{H5}: the gains hold on unseen prompts and longer generations.
+We test four hypotheses. \textbf{H1}: residency scheduling reduces latency over demand loading with LRU, by an amount that depends on cache size. \textbf{H2}: most of the reduction comes from eviction, and the draft improves both admission and eviction. \textbf{H3}: our policy beats the other approaches we can run under the same conditions, but a large gap to an exact-future oracle remains. \textbf{H4}: the gains hold on unseen prompts and longer generations.
 
 \subsection{Experimental Setup}
-\textbf{Machine and protocol.} One NVIDIA L40S (46\,GiB, AWS g6e.2xlarge), Qwen3-30B-A3B in BF16 with the EAGLE-3 draft, batch size 1, greedy decoding, cold expert cache at the start of every request. Ten fixed prompts outside every dataset split each generate 24 tokens. For each cache size all policies run in \emph{one} session, interleaved per prompt, with a warm-up and three measured repetitions. Cache sizes range from 1\% to 48\% of the experts (61 to 2{,}976 slots, eleven sizes). For H3 and H5 we use 30 prompts from the \emph{test split} of our 500-prompt workload, never used for any design choice, at 24 tokens (and five of them at 96 tokens), with every model and setting frozen beforehand.
+\textbf{Machine and protocol.} One NVIDIA L40S (46\,GiB, AWS g6e.2xlarge), Qwen3-30B-A3B in BF16 with the EAGLE-3 draft, batch size 1, greedy decoding, cold expert cache at the start of every request. Ten fixed prompts outside every dataset split each generate 24 tokens. Cache sizes range from 1\% to 48\% of the experts (61 to 2{,}976 slots, eleven sizes). Policies are compared within a session: in each, the default and the policies under test run interleaved per prompt, with a warm-up and three measured repetitions. Our policy and the default were measured together in one session per size; the other policies come from earlier sessions with the same protocol, each against its own default (the default's latency differed by under 1\% between sessions). For H2 and H4 we also use 30 prompts from the \emph{test split} of our 500-prompt workload, never used for any design choice, at 24 tokens (and five of them at 96 tokens), with every model and setting frozen beforehand.
 
-\textbf{Statistics and checks.} We report the \emph{paired} latency ratio of a policy to a reference over the same prompts (lower is faster), with a 95\% bootstrap interval over prompts (10{,}000 resamples). Other CPU-heavy jobs were paused during live sessions. Every measured request of every policy reproduced the default's output tokens exactly.
+\textbf{Statistics and checks.} We report the \emph{paired} latency ratio of a policy to a reference over the same prompts (lower is faster), with a 95\% bootstrap interval over prompts (10{,}000 resamples). When two policies were measured in different sessions, we compare their ratios to each session's default and resample the same prompts in both. Other CPU-heavy jobs were paused during live sessions. Every measured request of every policy reproduced the default's output tokens exactly.
 
 \textbf{Replay.} A CPU replay runs the \emph{same} scheduler and cache code on recorded routing of validation passes and reports a modeled time (a fixed cost per demand load and per prefetch; no overlap and no predictor cost). We use it for baselines that cannot run in our runtime. It preserves the ranking of policies but overstates every gain (\cref{fig:replay-live}).
 
@@ -23,7 +23,7 @@ We test five hypotheses. \textbf{H1}: residency scheduling reduces latency over 
 \vskip -0.1in
 \end{figure*}
 
-\cref{fig:main} shows the main result. \textbf{Our policy is faster than the default at every cache size up to 32\% and ties it at 48\%.} The best point is 10\% of the experts (614 slots), where requests are 25.7\% faster (2.8\,s saved per request). The gain is not monotone in cache size: it grows up to about 12\%, then falls sharply.
+\cref{fig:main} shows the main result. \textbf{Our policy is faster than the default at every cache size up to 32\% and ties it at 48\%.} The best point is 10\% of the experts (614 slots), where requests are 28.8\% faster (3.1\,s saved per request). The gain is not monotone in cache size: it grows up to about 12\%, then falls sharply.
 
 \textbf{Why the gain peaks: LRU has a cliff.} The default's latency is flat from 1\% to 10\% and then drops steeply. A verification pass runs the 48 layers in a fixed cycle, so LRU evicts each expert just before its layer runs again and gets no reuse until the cache holds about one pass worth of experts. ENU has no such cliff, so our advantage is largest just below the size at which LRU starts to work.
 
@@ -34,18 +34,17 @@ We test five hypotheses. \textbf{H1}: residency scheduling reduces latency over 
 \centering
 \includegraphics[width=\columnwidth]{figures/fig_ablation.pdf}
 \vskip -0.1in
-\caption{Ablation (live, paired ratio to the default, 95\% CIs) at 2\%, 8\% and 32\% of experts; each of the first four rows adds one component to the previous one. ``Ridge head'' replaces our draft head with a linear one.}
+\caption{Ablation (live, paired ratio to the default, 95\% CIs) at 2\%, 8\% and 32\% of experts; each of the first five rows adds one component to the previous one, ending with our policy. ``Ridge head'' replaces the draft head with a linear one.}
 \label{fig:ablation}
 \vskip -0.15in
 \end{figure}
 
-\textbf{Eviction is most of the gain} (\cref{fig:ablation}). ENU alone, with no draft information, captures most of our policy's improvement. Fixed-budget draft prefetch with LRU is no faster than the default at small caches, even though most of its prefetches are used: each one costs almost as much as the miss it avoids, so only very confident prefetches pay off. Calibrated admission fixes this by prefetching less and almost only what is used, and ENU on top gives our policy. \textbf{The draft's admission adds a small but consistent amount on top of ENU}: 1.3--2.5\% from 1\% to 16\% of experts (all intervals exclude zero; \cref{tab:draftvalue}). It adds nothing at 32\% and is slightly slower at 48\%, where little remains to prefetch.
+\textbf{Eviction is most of the gain} (\cref{fig:ablation}). ENU alone, with no draft information, captures most of our policy's improvement over the default. Fixed-budget draft prefetch with LRU is no faster than the default at small caches, even though most of its prefetches are used: each one costs almost as much as the miss it avoids, so only very confident prefetches pay off. Calibrated admission fixes this by prefetching less and almost only what is used, and ENU eviction on top of it is a large step.
 
-\subsection{H3: Can the Draft Improve Eviction?}
-\label{sec:h3}
+\textbf{The draft helps twice.} Relative to ENU alone, calibrated admission is 1.3--2.5\% faster from 1\% to 16\% of experts, and replacing ENU with the learned draft-informed eviction gives a further 0.7--4.9\% from 2\% to 16\% (no gain at 1\%, 1\% at 32\%). Together the draft makes our policy 3--6\% faster than ENU alone from 1\% to 16\% (\cref{tab:draftvalue}). At 48\% nothing helps: little remains to prefetch or to evict well.
 
 \begin{table}[t]
-\caption{Learned draft-informed eviction (\cref{sec:learned}) relative to our policy: paired latency ratio (lower is faster). Live: 30 held-out prompts $\times$ 2 repetitions, 24 tokens, one session per size with all modes interleaved; 95\% CIs. ``No draft'' is the same model trained without the two draft scores. Replay: modeled time on the test split.}
+\caption{Learned draft-informed eviction relative to the same policy with ENU eviction (admission + ENU): paired latency ratio (lower is faster). Live: 30 held-out prompts $\times$ 2 repetitions, 24 tokens, one session per size with all modes interleaved; 95\% CIs. ``No draft'' is the same model trained without the two draft scores. Replay: modeled time on the test split.}
 \label{tab:learned}
 \centering\small\setlength{\tabcolsep}{4pt}
 \begin{tabular}{lccc}
@@ -60,12 +59,10 @@ Cache & Replay & Live, with draft & Live, no draft \\
 \vskip -0.1in
 \end{table}
 
-H2 says eviction matters most, but our eviction rule ignores the draft. \cref{tab:learned} tests the learned idle-time model, which reads both the use history and the draft. \textbf{Live, it is 1.7\% faster than our policy at 4\% of experts and 4.1\% faster at 10\% and 16\%}, and the five 96-token prompts show the same trend. It needs 3--7\% fewer expert copies. \textbf{The same model trained without the draft scores is not faster than our policy at any size}, so the gain comes from the draft information, not from learning an eviction rule from history.
+\textbf{The eviction gain comes from the draft.} \cref{tab:learned} isolates the learned eviction on held-out prompts, with both variants in the same session. \textbf{The same model trained without the draft scores is not faster than ENU at any size}, so the gain is not from learning an eviction rule from history; the draft-informed model needs 3--7\% fewer expert copies. The live gain is several times smaller than replay predicts: replay counts only copies, while live requests also spend time on computation and host work that fewer copies do not remove, and the model's own host cost counts. A first, straightforward implementation (\cref{sec:learned}) cost about 1\,s per request and was no faster than ENU; only the cheaper version shows a gain.
 
-The live gain is several times smaller than replay predicted, for two reasons. Replay counts only copies, while live requests also spend time on computation and host work that fewer copies do not remove. And the model's own host cost counts: our first, straightforward implementation (\cref{sec:learned}) cost about 1\,s per request and was not faster than our policy at 10\% and slower at 4\%. Only the cheaper version shows a gain.
-
-\subsection{H4: Comparison with Other Approaches and the Oracle}
-\label{sec:h4}
+\subsection{H3: Comparison with Other Approaches and the Oracle}
+\label{sec:h3}
 
 \begin{table*}[t]
 \caption{Modeled time relative to the default in CPU replay (validation split; lower is better; bold: best per column). Same scheduler, window and cost model for every row; the SPICE-style rows are not charged for their predictor's GPU time. Replay overstates gains (\cref{fig:replay-live}), so read it as a ranking.}
@@ -77,11 +74,11 @@ The live gain is several times smaller than replay predicted, for two reasons. R
 
 \textbf{Reimplemented baselines.} None of these systems runs on our stack, so each is a ``-style'' reimplementation inside our replay that changes only the \emph{predictor}. \emph{Previous pass} prefetches the experts the previous pass used. \emph{MoE-Infinity-style}~\cite{xue2024moeinfinity} matches the request's activation history to the closest training request. \emph{SPICE-style}~\cite{lyu2026spice} predicts experts one to six layers ahead from the target's hidden states, retrained on our data, with its extra memory charged to the cache (\cref{sec:app-spice}). In \cref{tab:replay}, \textbf{ours has the lowest modeled time at every size}. History-based predictors are often slower than demand loading: too few of their prefetches are used to pay for the copies. SPICE-style is the most accurate predictor, but it prefetches many experts one layer ahead under LRU and gains little; even with ENU it trails ENU alone, and it would also need 4.6\,ms of GPU time per layer that replay does not charge. Comparisons with published hit rates are in \cref{sec:app-published}.
 
-\textbf{The oracle is far ahead.} An oracle with the exact routing of the whole request (exact prefetch plus Belady eviction, planning time included) is 30\% faster than ours at 10\% of experts (\cref{fig:main}). Ours closes about half of the default-to-oracle gap up to 8\%, but little of it from 16\% up. At small caches the oracle loads as many experts as the default; it wins by turning demand loads into prefetches that overlap computation, which requires certainty about the future. Exact planning is also expensive (0.5--2.4\,s of host time per request, \cref{fig:breakdown}), so it is a bound, not a design.
+\textbf{The oracle is far ahead.} An oracle with the exact routing of the whole request (exact prefetch plus Belady eviction, planning time included) is 27\% faster than ours at 10\% of experts (\cref{fig:main}). Ours closes between half and two thirds of the default-to-oracle gap up to 10\%, a quarter at 16\% and little above. At small caches the oracle loads as many experts as the default; it wins by turning demand loads into prefetches that overlap computation, which requires certainty about the future. Exact planning is also expensive (0.5--2.4\,s of host time per request, \cref{fig:breakdown}), so it is a bound, not a design.
 
-\subsection{H5: Generalization}
-\label{sec:h5}
-On the 30 held-out test-split prompts our policy is 31\% faster than the default at 10\% of experts, and also faster at 4\% and 16\% (\cref{tab:heldout}); at 96 tokens the gains are similar or larger, so they do not fade with longer outputs. The draft's admission benefit over ENU is about the same as on the benchmark prompts (\cref{tab:draftvalue}).
+\subsection{H4: Generalization}
+\label{sec:h4}
+On the 30 held-out test-split prompts our policy is 34\% faster than the default at 10\% of experts, 17\% at 4\% and 13\% at 16\% (\cref{tab:heldout}). At 96 tokens the gains are similar or larger (43\% at 10\%), so they do not fade with longer outputs. The draft's benefit over ENU alone, 5--7\% at these sizes, is slightly larger than on the benchmark prompts (\cref{tab:draftvalue}).
 
 \subsection{Summary}
-Our policy is lossless and faster than the default up to 32\% of experts resident, with the best result at about 10\%. Eviction provides most of the gain. The draft helps in two small ways: calibrated admission adds 1--3\%, and a learned draft-informed eviction rule adds a further 2--4\% live, which a no-draft control does not. An exact-future oracle remains far ahead.
+Our policy is lossless and faster than the default up to 32\% of experts resident, with the best result at about 10\% (29\% faster on benchmark prompts, 34\% on held-out prompts). Eviction provides most of the gain. The draft adds 3--6\% over the best no-draft rule we tested, in two ways: calibrated admission and a learned eviction rule whose benefit a no-draft control does not reproduce. An exact-future oracle remains far ahead.

@@ -629,7 +629,7 @@ def main():
     for key in ('VLLM_RESIDENCY_ORACLE_RECORD', 'VLLM_RESIDENCY_ORACLE_REPLAY', 'CS2430_TRACE_DIR'): os.environ.pop(key, None)
     assert all(not m.endswith('+lrnnd') for m in modes) or a.learned_dir_nodraft, "'+lrnnd' modes need --learned-dir-nodraft"
     if a.learned_dir_nodraft: os.environ['VPR_LEARNED_DIR_NODRAFT'] = str(Path(a.learned_dir_nodraft).resolve())
-    assert all(not (m.endswith('+lrn') or m.endswith('+lrnnd')) for m in modes) or (a.learned_dir and a.adaptive_file and a.eviction_rule == 'enu' and not a.page_slots), "'+lrn' modes need --learned-dir, --adaptive-file, --eviction-rule enu and a flat pool"
+    assert all(not (m.endswith('+lrn') or m.endswith('+lrnnd')) for m in modes) or (a.learned_dir and a.adaptive_file and a.eviction_rule == 'enu'), "'+lrn' modes need --learned-dir, --adaptive-file and --eviction-rule enu"
     if a.learned_dir: os.environ['VPR_LEARNED_DIR'] = str(Path(a.learned_dir).resolve()); os.environ['VPR_LEARNED_HORIZON'] = str(a.learned_horizon); os.environ['VPR_LEARNED_GPU'] = '1' if a.learned_gpu else '0'
     else: os.environ.pop('VPR_LEARNED_DIR', None)
     if a.adaptive_file: os.environ['VPR_ADAPTIVE_FILE'] = str(Path(a.adaptive_file).resolve())

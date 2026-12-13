@@ -23,7 +23,8 @@
 
 % Row 2: scheduler decisions
 \node[box, fill=cMand!16, minimum height=10mm] (adm) at (62mm,-17mm) {\textbf{Admission}\\prefetch iff\\$p - w\,p_{\text{victim}} > 0.89$};
-\node[box, fill=cMand!16, minimum height=10mm] (enu) at (30mm,-17mm) {\textbf{ENU eviction}\\largest expected\\time to next use};
+\node[box, fill=cMand!16, minimum height=10mm] (enu) at (30mm,-17mm) {\textbf{Learned eviction}\\largest expected time\\to next use (MLP)};
+\draw[arr] (draft.south) |- node[lab, above, pos=.75]{draft scores} ($(enu.west)+(0,2.5mm)$);
 \draw[arr] (cal) -- node[lab, right]{once per pass} (adm);
 \draw[arr] (enu) -- node[lab, above, font=\tiny]{victim} (adm);
 
@@ -31,7 +32,7 @@
 \node[box, fill=cMand!16, minimum height=17mm] (moe) at (0,-30mm) {\textbf{Target verify pass}\\3 positions\\48 MoE layers};
 \node[box, fill=cMand!16, text width=29mm] (pool) at (45mm,-33mm) {\textbf{GPU slot pool}\\$S$ experts (9\,MiB each),\\1-layer prefetch window};
 \node[box, fill=cUnused!20, text width=29mm, minimum height=8mm] (host) at (45mm,-46mm) {\textbf{Pinned host memory}\\all 6{,}144 experts};
-\draw[arr] (moe.north) |- node[lab, above, pos=.75]{routed IDs (demand)} (enu.west);
+\draw[arr] (moe.north) |- node[lab, above, pos=.75]{routed IDs (demand)} ($(enu.west)+(0,-2.5mm)$);
 \draw[arr] (adm.south) -- ++(0,-4mm) -| node[lab, above, pos=.2]{admit / evict} (pool.north east);
 \draw[arr] (pool.west) -- node[lab, above]{slot IDs} (moe.east |- pool.west);
 \draw[arr, cEight, thick] (host.north) -- node[lab, right, text=cEight]{async H2D copies} (pool.south);

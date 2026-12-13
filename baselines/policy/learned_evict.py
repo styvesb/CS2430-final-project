@@ -271,12 +271,15 @@ class LearnedEvictMixin:
         return self._score
 
     def _victim(self, *, mandatory):
-        if self.learned is None or not self._inputs_ok or self.eviction_rule != 'enu' or self.eviction_policy == 'belady' or getattr(self.cache, 'pages', 1) > 1:
+        if self.learned is None or not self._inputs_ok or self.eviction_rule != 'enu' or self.eviction_policy == 'belady':
             return super()._victim(mandatory=mandatory)
+        paged = getattr(self.cache, 'pages', 1) > 1
+        if paged and self._victim_for is None:
+            return super()._victim(mandatory=mandatory)        # raises, as the base rule does
         self.metrics['victim_selection_calls'] += 1
         if self._fresh:
             self._start_pass()
-        if not self.fast_victim:
+        if not self.fast_victim or paged:        # paged pool: exact argmax restricted to the admitted key's page
             return self._victim_reference(mandatory)
         cur = min(self.current, self.layers - 1)
         score = self._scores(cur)
@@ -333,6 +336,8 @@ class LearnedEvictMixin:
             mask[layer * EXPERTS + expert] = False
         if self._selected_mask is not None:
             mask &= ~(self._selected_mask & (self._layer_of >= self.current))
+        if getattr(self.cache, 'pages', 1) > 1:       # only residents of the admitted key's page (as the base ENU rule)
+            mask &= self._page_masks[self.cache.store.page_of(self._victim_for)]
         if not mask.any():
             return super()._victim(mandatory=mandatory)
         cur = min(self.current, self.layers - 1)

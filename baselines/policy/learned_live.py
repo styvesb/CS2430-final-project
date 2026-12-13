@@ -154,11 +154,9 @@ STAT_KEYS = ('start_pass_ns', 'record_ns', 'victim_ns', 'victim_noinput_ns', 'pa
 
 
 def install_class(scheduler, models, prior_freq):
-    """Swap the scheduler instance's class for the learned-eviction subclass (flat pools only)."""
+    """Swap the scheduler instance's class for the learned-eviction subclass (paged pools use the exact per-page argmax)."""
     if isinstance(scheduler, LearnedEvictMixin):
         raise RuntimeError('Learned eviction is already installed; uninstall first')
-    if getattr(scheduler.cache, 'pages', 1) > 1:
-        raise RuntimeError('Learned eviction supports flat pools only')
     if scheduler.eviction_rule != 'enu':
         raise RuntimeError("Learned eviction needs a scheduler built with VPR_EVICTION_RULE=enu")
     base = scheduler.__class__

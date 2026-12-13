@@ -86,6 +86,46 @@ class LearnedLiveTests(unittest.TestCase):
         plain = simulate(self.routing, self.segments, capacity=300, eviction_rule='enu', per_segment=True)
         self.assertEqual(none, plain)
 
+    def test_paged_pool_victim_is_page_restricted_argmax(self):
+        # CPU replay cannot run a real paged pool (it needs the async backend). At every victim call of a flat replay, the
+        # victim is also chosen with the cache *presenting* two pages (layers 0-23, 24-47): it must be the exact score
+        # argmax over the admitted key's page, as the base ENU rule restricts its candidates. The flat choice is returned.
+        from collections import OrderedDict
+        checked = {'n': 0, 'cross': 0}
+
+        class Checked(LearnedEvictScheduler):
+            def _victim(self, *, mandatory):
+                flat = super()._victim(mandatory=mandatory)
+                if self._victim_for is None or not self._inputs_ok or flat is None:
+                    return flat
+                page = self._victim_for[0] * 2 // 48
+                mask = self.cache.resident_mask.copy()
+                for layer, expert in self.locked:
+                    mask[layer * 128 + expert] = False
+                if self._selected_mask is not None:
+                    mask &= ~(self._selected_mask & (self._layer_of >= self.current))
+                mask &= (self._layer_of * 2 // 48) == page
+                if not mask.any():
+                    return flat
+                store, saved = self.cache.store, self.metrics['victim_selection_calls']
+                self._page_masks = [(self._layer_of * 2 // 48) == p for p in range(2)]
+                self.cache.pages = 2; store.page_of = lambda key: key[0] * 2 // 48
+                self.cache.page_recency = [OrderedDict((k, t) for k, t in self.cache.recency.items() if k[0] * 2 // 48 == p) for p in range(2)]
+                try:
+                    v = super()._victim(mandatory=mandatory)
+                finally:
+                    self.cache.pages = 1; del store.page_of; self.cache.page_recency = None; self._page_masks = None
+                    self.metrics['victim_selection_calls'] = saved
+                score = self._scores(min(self.current, self.layers - 1))
+                assert v is not None and v[0] * 2 // 48 == page, (v, self._victim_for)
+                assert int(np.where(mask, score, -np.inf).argmax()) == v[0] * 128 + v[1]
+                checked['n'] += 1; checked['cross'] += v != flat
+                return flat
+        simulate(self.routing, self.segments, capacity=300, eviction_rule='enu', per_segment=True, scheduler_cls=Checked,
+                 setup=lambda s, i: s.configure_learned((Toy(), Toy()), self.prior, batched_ran=True),
+                 pre_pass=lambda s, row: s.set_pass_inputs(self.sc[row], self.sn[row]))
+        self.assertGreater(checked['n'], 100)
+        self.assertGreater(checked['cross'], 0)          # the page restriction really changed some choices
 
 if __name__ == '__main__':
     unittest.main()
