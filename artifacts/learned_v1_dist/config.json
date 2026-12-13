@@ -1,0 +1,93 @@
+{
+ "dataset_sha256": "fea5ca292b0ef5ff739a639d7083ddc09ad91b3105adaca0e5c4c90ba779daac",
+ "seed": 2430,
+ "folds": 4,
+ "segments": 1463,
+ "lam": 0.3,
+ "version": "v1",
+ "holdout_fold": 2,
+ "features": {
+  "ahead": [
+   "layer",
+   "r9",
+   "r5",
+   "r97",
+   "age",
+   "n4",
+   "used_last",
+   "prior",
+   "pos",
+   "s_cur",
+   "s_next",
+   "r99",
+   "gap_last",
+   "gap_mean",
+   "overdue",
+   "total_rate",
+   "s_topic"
+  ],
+  "ran": [
+   "layer",
+   "r9",
+   "r5",
+   "r97",
+   "age",
+   "n4",
+   "used_now",
+   "prior",
+   "pos",
+   "s_next",
+   "r99",
+   "gap_last",
+   "gap_mean",
+   "overdue",
+   "total_rate",
+   "s_topic"
+  ]
+ },
+ "report": {
+  "ahead": {
+   "holdout_deviance_model": 3.302649686377408,
+   "holdout_deviance_enu_guess": 9.457343049559755,
+   "holdout_mean_label": 6.707524171438998,
+   "holdout_mean_pred": 7.037387657335066,
+   "iterations": 400,
+   "rows": 2647029,
+   "final_iterations": 400
+  },
+  "ran": {
+   "holdout_deviance_model": 3.7421849713932884,
+   "holdout_deviance_enu_guess": 9.486044893842024,
+   "holdout_mean_label": 6.750780368433093,
+   "holdout_mean_pred": 7.093138329256787,
+   "iterations": 400,
+   "rows": 2601015,
+   "final_iterations": 400
+  }
+ },
+ "rows": {
+  "ahead": 7352465,
+  "ran": 7231165
+ },
+ "distilled_from": "experiments/draft_evict_v1/learned_v2",
+ "hidden": [
+  64,
+  64
+ ],
+ "epochs": 6,
+ "mlp_report": {
+  "ahead": {
+   "holdout_deviance_mlp": 3.331324457263238,
+   "holdout_mean_pred": 7.031909465789795,
+   "holdout_mean_label": 6.707524171438998,
+   "rows": 2647029
+  },
+  "ran": {
+   "holdout_deviance_mlp": 3.7734965045909665,
+   "holdout_mean_pred": 7.088667392730713,
+   "holdout_mean_label": 6.750780368433093,
+   "rows": 2601015
+  }
+ },
+ "distribution": true
+}
