@@ -57,6 +57,13 @@ Cache & Replay & Live, with draft & Live, no draft \\
 \input{tables/tab_replay}
 \end{table*}
 
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/fig_hitrate.pdf}
+\caption{Expert hit rate (share of required experts resident when needed) against the share of experts on the GPU. Solid: our replay on validation passes. Hollow: numbers published by SeqMoE (average over four models, single-token decoding), SP-MoE (DeepSeek-V2-Lite) and SPICE (Qwen2-57B-A14B). Models, hardware and verification width differ, so only trends compare. \cref{tab:published} lists the values.}
+\label{fig:hitrate}
+\end{figure}
+
 \begin{table}[t]
 \caption{Expert hit rates (\%) published by other papers next to ours at the nearest cache size (our replay on validation passes; ours is evaluated at the size in parentheses where it differs). Models, hardware and verification width differ, so only trends compare.}
 \label{tab:published}
