@@ -1,0 +1,42 @@
+%=====================================================================
+\section{Design}
+\label{sec:design}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/fig_design.pdf}
+\caption{Draft-guided residency in vLLM. Green: once per verification pass the draft's two hidden states are scored for all $48{\times}128$ experts and calibrated. Blue: during the pass, ENU eviction picks victims and admission prefetches an expert only if its calibrated probability beats the transfer break-even net of the displaced resident. All experts live in pinned host memory; the GPU holds $S$ slots.}
+\label{fig:design}
+\vskip -0.15in
+\end{figure}
+
+\cref{fig:design} shows the system: Qwen3-30B-A3B (BF16) with the public AngelSlim EAGLE-3 draft ($\gamma{=}2$, three positions verified per pass) in vLLM~0.32.0 on one L40S. Routing, kernels and acceptance are unchanged; only \emph{where expert weights live} and \emph{when they are copied} differ.
+
+\subsection{CPU-Backed Expert Residency}
+All routed experts sit in pinned host memory, and one pool of $S$ GPU slots (9\,MiB each) serves all 48 layers. Router outputs are untouched: the expert IDs given to vLLM's Triton fused-MoE kernel are remapped to slot indices, and layers that need more than $S$ experts run their tokens in groups. Copies use a dedicated CUDA stream with event-ordered slot reuse. The kernel accepts at most 1{,}023 experts per call, so larger caches use \emph{paged} pools of 992 slots, each serving a contiguous range of layers (\cref{sec:limits}). The draft's scores are stored under the proposal's identity (request, positions, draft tokens) and consumed exactly once by the pass that verifies those tokens; stale, mismatched or prefill passes fall back to demand loading. Scores cover the \emph{union} of the three positions' experts.
+
+\subsection{Draft Head and Calibration}
+The head reads both draft hidden states (4{,}096 standardized features) and outputs $48{\times}128$ ranking logits through a small residual MLP. It is trained with a ranking loss on about 100k passes from 1{,}463 training requests, split by prompt and topic family, and selected on a validation split. It is slightly more accurate than a linear (ridge) head on the same features and runs as a CUDA graph in about 1.2\,ms per pass. An isotonic calibrator fitted on validation passes maps the logits to $p_e$, the probability that expert $e$ is needed by the pass.
+
+\subsection{Cost-Aware Residency Policy}
+\textbf{Cost model.} A demand miss stalls its layer for $C_m\approx0.71$\,ms and a prefetch occupies the same link for $C_p\approx0.63$\,ms (fitted on a benchmark of our runtime), so a prefetch costs $\rho=C_p/C_m\approx0.89$ of a miss.
+
+\textbf{Calibrated admission.} Prefetching expert $e$ in place of resident $v$ has expected gain $p_e C_m - C_p - p_v C_m$, where $p_v$ is the probability that $v$ is needed again. We prefetch only if
+\begin{equation}
+p_e - w\,p_v \;>\; \rho,
+\label{eq:admit}
+\end{equation}
+where $p_v$ is the victim's calibrated score if this pass still wants it, otherwise a reuse-by-age table fitted on training traces ($p_v{=}0$ for a free slot). The weight $w{=}0.1$ is small on purpose: most residents of a full pool are evicted before they could be reused, so their raw reuse probability overstates the loss. The planner tests $p_e>\rho$ \emph{before} searching for a victim, which keeps host planning cheap.
+
+\textbf{ENU eviction.} For a resident expert $x$, expected next use is the layer distance $d$ to its layer's next run plus one pass ($L{=}48$ layers) for every further pass it is expected to stay idle, estimated from its exponentially decayed use rate $r_x$: $\mathrm{ENU}(x)=d+L\,(1/r_x-1)$. The victim has the largest value. ENU uses only recency, frequency and layer position, so it needs \emph{no draft information}. This matters because the 48 layers run in a fixed cyclic order, and under that scan LRU evicts exactly the expert that is needed soonest.
+
+\textbf{Window.} Admission considers only the next layer rather than four: copies get little lead time but no longer compete with the current layer's demand loads (a one-layer window beat two and four at every size we tested live).
+
+\subsection{Extension: Learned Draft-Informed Eviction}
+\label{sec:learned}
+ENU's idle-time estimate $1/r_x-1$ comes from a single use rate. We replace it with a learned estimate that can also read the draft. For each expert, a small MLP (two hidden layers of 64 units) outputs a distribution over $N$, the number of whole passes before the expert is used again (0 to 16). One model scores experts whose layer has not yet run in the current pass, another those whose layer has just run. Inputs are the layer, three decayed use rates, passes since last use, uses in the last four passes, a global frequency prior, the position in the request, and two draft-based scores from ridge heads on the same draft states: one for use in this pass and one for use in the next pass. The victim maximizes $d+L\,\mathbb{E}[\min(N,4)]$; truncating at four passes was slightly better in replay than the full mean. Labels come from the recorded routing of training requests and do not depend on the cache. The draft scores used for training are out-of-fold over topic families, so the model never sees a head's in-sample output. Admission is unchanged.
+
+\textbf{Host cost.} Run naively on the CPU, the model costs about 1\,s of host time per request, which cancels its benefit. Our implementation scores every expert once per pass on the GPU under both outcomes of the pass (used or not), so each layer only looks up its row, and it ranks eviction candidates once per layer instead of at every eviction. This leaves every decision unchanged and costs about 0.2\,s per request.
+
+\subsection{Reference Policies}
+\emph{Default} is demand loading with LRU. \emph{Draft top-8} prefetches the ridge head's top 8 experts per layer for the next four layers, with LRU. \emph{Oracle+Belady} knows the whole request's recorded routing, prefetches exactly what will be used and evicts the expert used farthest in the future~\cite{belady1966study}, with its own planning time counted. Every policy must produce output tokens identical to the default in every request (enforced; zero violations).

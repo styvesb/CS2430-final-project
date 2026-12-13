@@ -1,0 +1,96 @@
+\section{Additional Results}
+
+\subsection{Full Latency Table}
+\label{sec:app-full}
+\begin{table*}[h]
+\caption{Live results: mean request latency of the default and paired ratio to it (95\% prompt-bootstrap CI) for every policy and cache size; 10 benchmark prompts $\times$ 3 repetitions, 24 tokens. Bold: our policy. Slots above 1{,}023 use paged pools.}
+\label{tab:main}
+\centering\small
+\input{tables/tab_main}
+\end{table*}
+
+\begin{table}[H]
+\caption{Held-out test-split prompts (never used for any choice): paired ratio to the default (95\% CI). $n$ is the number of requests per policy.}
+\label{tab:heldout}
+\centering\scriptsize\setlength{\tabcolsep}{2.5pt}
+\resizebox{\columnwidth}{!}{\input{tables/tab_heldout}}
+\end{table}
+
+\begin{table}[H]
+\caption{Does the draft help beyond ENU? Paired latency of our policy relative to ENU eviction alone.}
+\label{tab:draftvalue}
+\centering\small
+\input{tables/tab_draft_value}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\columnwidth]{figures/fig_draft_value.pdf}
+\caption{The draft's contribution on top of ENU: paired latency ratio of our policy to ENU only. The benefit is 1.3--2.5\% from 1\% to 16\%, absent at 32\%, and negative at 48\%.}
+\label{fig:draftvalue}
+\end{figure}
+
+\subsection{Where the Time Goes}
+\begin{figure*}[h]
+\centering
+\includegraphics[width=\textwidth]{figures/fig_breakdown.pdf}
+\caption{Time per request split into GPU compute and other work, host planning and dispatch, and waiting for expert copies (timeline profiler, five prompts per policy, 24 tokens; profiler overhead about 0.3\%). Waiting for copies dominates every policy; the oracle trades about 1.6--2.4\,s of host planning for less waiting at small caches.}
+\label{fig:breakdown}
+\end{figure*}
+
+\subsection{Replay Versus Live}
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.8\columnwidth]{figures/fig_replay_live.pdf}
+\caption{Modeled replay time ratio against measured live latency ratio at the same cache sizes (open markers: paged live pools against a flat-pool replay). Replay preserves the ordering but overstates every gain, because modeled time counts only transfers.}
+\label{fig:replay-live}
+\end{figure}
+
+\subsection{Comparison with Published Hit Rates}
+\label{sec:app-published}
+\begin{figure}[H]
+\centering
+\includegraphics[width=\columnwidth]{figures/fig_hitrate.pdf}
+\caption{Expert hit rate (share of required experts resident when needed) against the share of experts on the GPU. Solid: our replay on validation passes. Hollow: numbers published by SeqMoE (average over four models, single-token decoding), SP-MoE (DeepSeek-V2-Lite) and SPICE (Qwen2-57B-A14B). Models, hardware and verification width differ, so only trends compare.}
+\label{fig:hitrate}
+\end{figure}
+
+\begin{table}[H]
+\caption{Hit rates (\%) published by other papers next to ours at the nearest cache size (replay on validation passes; ours is evaluated at the size in parentheses where it differs).}
+\label{tab:published}
+\centering\scriptsize\setlength{\tabcolsep}{3pt}
+\input{tables/tab_published}
+\end{table}
+
+SeqMoE~\cite{wang2026seqmoe} reaches higher hit rates than our policy at every residency it reports, and its gain over LRU is about twice ours. Part of the difference is the workload: a verification pass of three positions needs about twice as many distinct experts per layer as single-token decoding, and our LRU baseline is weaker. Hit rate is also not latency: the draft top-8 policy has a higher hit rate than ours at 1\% resident yet is slower than the default, because a prefetched hit still costs a copy. Published speedups (SP-MoE, SPICE) use other systems, models and GPUs and cannot be compared with ours.
+
+\subsection{Learned Eviction: Additional Details}
+\label{sec:app-learned}
+\begin{table}[H]
+\caption{Learned draft-informed eviction, live, held-out prompts: expert copies per 24-token request and host time of the eviction model.}
+\label{tab:learned-detail}
+\centering\scriptsize\setlength{\tabcolsep}{3pt}
+\begin{tabular}{lccccc}
+\toprule
+Cache & Ours & With draft & No draft & Host time & 96-token ratio \\
+\midrule
+4\% & 12{,}028 & 11{,}695 & 12{,}042 & 0.20\,s & 0.985 [0.977, 0.998] \\
+10\% & 9{,}376 & 8{,}790 & 9{,}327 & 0.18\,s & 0.954 [0.938, 0.982] \\
+16\% & 7{,}623 & 7{,}088 & 7{,}519 & 0.16\,s & 0.947 [0.926, 0.983] \\
+\bottomrule
+\end{tabular}
+\end{table}
+The model was trained on the 1{,}463 training requests only, selected on the validation split in replay, and evaluated once on the test split in replay before the live runs. In replay it closes 19--31\% of the gap between our policy and a Belady bound at 4--16\% of experts, roughly 1.6--2 times what a hand-tuned version of ENU with the same draft scores achieved. Our first live implementation evaluated both models on the CPU at every layer and cost about 1\,s per request; with it the learned eviction was 1.2\% slower than our policy at 4\% and not significantly different at 10\% and 16\%. The final implementation makes identical decisions (identical copies per request) at about a fifth of the host cost. All modes produced identical output tokens in every session. The last column of \cref{tab:learned-detail} is the paired ratio to our policy for five prompts at 96 tokens (two repetitions).
+
+\subsection{SPICE-Style Reimplementation}
+\label{sec:app-spice}
+SPICE~\cite{lyu2026spice} is not public, so we rebuilt its predictor from the paper: a head over the draft's hidden state that predicts the target's expert scores one to six layers ahead. We trained it on 400 sampled training requests (draft states from 550 collected requests with routing agreement 0.981); the best checkpoint (step 12{,}000, SHA-256 \texttt{fb387a8a\ldots}) reaches validation recall@8 of 0.491 averaged over lookaheads, and its validation predictions are hashed \texttt{dfb08e90\ldots}. Replay uses our scheduler and cost model. \emph{Native} SPICE prefetches about 403 experts per pass one layer ahead (93\% used) on LRU, with no ENU. \emph{Equal memory} charges its staging buffers 43 slots, and its 4.6\,ms per-layer compute is not charged, which favors SPICE. In replay it stays near 0.975 of default at 2--8\%, is 1.26 at 1\% and about 1.0 at 16--48\%; adding ENU eviction gives 0.68 at 8\%, still behind ours (0.62). We did not evaluate SPICE's own gate-lookahead variant.
+
+\subsection{Reproducibility}
+\sloppy \textbf{Code and data.} The repository (branch \texttt{feature/verify-pass-residency}) contains the runtime patches (pinned submodule), the policies (\texttt{residency/}, \texttt{baselines/policy/}), the live runner (\texttt{benchmarks/capacity\_experiment.py}) and the analysis scripts (\texttt{benchmarks/sweep\_analysis.py}, \texttt{sweep\_figures.py}, \texttt{reports/final/make\_figures.py}). Prompts, splits and their hashes are in \texttt{prompts/workload\_v2.*}; the merged dataset has SHA-256 \texttt{fea5ca29\ldots}. All seeds are 2430, bootstrap resamples use 10{,}000 draws, and every experiment writes a new output directory and refuses to overwrite one.
+\sloppy 
+\textbf{Main sweep.} One session per cache size, 10 prompts $\times$ 3 repetitions, 24 tokens, modes interleaved per prompt: \texttt{scripts/run/sweep\_main\_run.sh}, about 8.5\,GPU-hours including seven $\sim$9\,min model loads. Capacities above 1{,}023 slots need \texttt{--page-slots 992 --kv-cache-memory-bytes 2147483648}. Replay: \texttt{python -m baselines.policy.replay --suite final --split validation}.
+
+\textbf{Learned eviction.} Training: \texttt{baselines/policy/learned\_train.py} and \texttt{learned\_mlp.py}; replay: \texttt{baselines/policy/draft\_evict\_study.py}; live: \texttt{benchmarks/capacity\_experiment.py} with modes \texttt{new\_resid@resid\_cal\_enu\_la1+lrn} (draft) and \texttt{+lrnnd} (no-draft control) and \texttt{--learned-gpu}; script \texttt{scripts/run/live\_learned\_run.sh}, about 3.6\,GPU-hours for three cache sizes.
+
+\textbf{Checks that gate every row.} Output tokens and speculative work equal the default's, Belady rows must replay every recorded call with zero fallbacks, and CPU replays and live runs share the scheduler code. We never ran CPU replays while a timed session was running.

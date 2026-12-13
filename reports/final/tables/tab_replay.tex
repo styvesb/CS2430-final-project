@@ -1,0 +1,13 @@
+\begin{tabular}{lccccccc}
+\toprule
+Approach & 1\% & 2\% & 4\% & 8\% & 16\% & 32\% & 48\% \\
+\midrule
+Draft top-8 + LRU & 0.979 & 0.952 & 0.910 & 0.818 & 0.956 & 0.983 & 0.986 \\
+Previous pass + LRU & 1.106 & 1.054 & 0.986 & 0.848 & 1.007 & 1.009 & 1.007 \\
+MoE-Infinity-style + LRU & 1.156 & 1.123 & 1.080 & 0.986 & 1.130 & 1.068 & 1.024 \\
+SPICE-style (equal memory) & 1.264 & 0.977 & 0.975 & 0.975 & 1.015 & 1.027 & 1.000 \\
+SPICE-style + ENU (equal memory) & 0.998 & 0.965 & 0.854 & 0.683 & 0.925 & 0.908 & 0.997 \\
+ENU only & 0.958 & 0.897 & 0.793 & 0.635 & 0.854 & 0.836 & 0.971 \\
+Ours & \textbf{0.936} & \textbf{0.876} & \textbf{0.776} & \textbf{0.623} & \textbf{0.840} & \textbf{0.826} & \textbf{0.955} \\
+\bottomrule
+\end{tabular}

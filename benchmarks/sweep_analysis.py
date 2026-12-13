@@ -16,7 +16,8 @@ from pathlib import Path
 import numpy as np
 
 BASE = 'demand@lru'
-SESSIONS = [('live', Path('experiments/sweep_live_v1')), ('heldout', Path('experiments/sweep_heldout_v1'))]
+SESSIONS = [('live', Path('experiments/sweep_live_v1')), ('live', Path('experiments/sweep_fine_v1')),
+            ('heldout', Path('experiments/sweep_heldout_v1'))]
 
 
 def load(session_dir):
@@ -72,7 +73,7 @@ def main():
     a.out.mkdir(parents=True, exist_ok=False)
     results = []
     for kind, root in SESSIONS:
-        for d in sorted((x for x in root.glob('slots*') if x.is_dir()), key=lambda x: int(x.name[5:])):
+        for d in sorted((x for x in root.glob('slots*') if x.is_dir()), key=lambda x: int(x.name[5:])):  # missing root: no sessions
             if d.is_dir() and (d / 'complete.json').exists():
                 results += analyse(kind, d)
     (a.out / 'summary.json').write_text(json.dumps(results, indent=1))

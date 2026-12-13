@@ -1,0 +1,39 @@
+% Standalone source for the system-design figure. Build: tectonic fig_design.tex
+\documentclass[border=3pt]{standalone}
+\usepackage[T1]{fontenc}
+\usepackage{times}
+\usepackage{amsmath,amssymb,xcolor,tikz}
+\usetikzlibrary{arrows.meta,positioning,calc,fit,backgrounds}
+\definecolor{cMand}{HTML}{56B4E9}
+\definecolor{cUsed}{HTML}{009E73}
+\definecolor{cUnused}{HTML}{E69F00}
+\definecolor{cEight}{HTML}{D55E00}
+\begin{document}
+\begin{tikzpicture}[
+  font=\scriptsize,
+  box/.style={draw=black!70, rounded corners=2pt, align=center, inner sep=2pt, text width=23mm, minimum height=9mm},
+  arr/.style={-{Stealth[length=1.6mm,width=1.3mm]}, semithick, black!80},
+  lab/.style={font=\tiny, inner sep=1.5pt, text=black!80},
+]
+% Row 1: draft side, before each verification pass
+\node[box, fill=cUsed!14] (draft) at (0,0) {\textbf{EAGLE-3 draft}\\two 2048-d states};
+\node[box, fill=cUsed!14] (head)  at (31mm,0) {\textbf{Residual-MLP head}\\logits $48{\times}128$};
+\node[box, fill=cUsed!14] (cal)   at (62mm,0) {\textbf{Isotonic calibrator}\\$p(\text{needed})$};
+\draw[arr] (draft) -- (head); \draw[arr] (head) -- (cal);
+
+% Row 2: scheduler decisions
+\node[box, fill=cMand!16, minimum height=10mm] (adm) at (62mm,-17mm) {\textbf{Admission}\\prefetch iff\\$p - w\,p_{\text{victim}} > 0.89$};
+\node[box, fill=cMand!16, minimum height=10mm] (enu) at (30mm,-17mm) {\textbf{ENU eviction}\\largest expected\\time to next use};
+\draw[arr] (cal) -- node[lab, right]{once per pass} (adm);
+\draw[arr] (enu) -- node[lab, above, font=\tiny]{victim} (adm);
+
+% Row 3: target pass + pool + host
+\node[box, fill=cMand!16, minimum height=17mm] (moe) at (0,-30mm) {\textbf{Target verify pass}\\3 positions\\48 MoE layers};
+\node[box, fill=cMand!16, text width=29mm] (pool) at (45mm,-33mm) {\textbf{GPU slot pool}\\$S$ experts (9\,MiB each),\\1-layer prefetch window};
+\node[box, fill=cUnused!20, text width=29mm, minimum height=8mm] (host) at (45mm,-46mm) {\textbf{Pinned host memory}\\all 6{,}144 experts};
+\draw[arr] (moe.north) |- node[lab, above, pos=.75]{routed IDs (demand)} (enu.west);
+\draw[arr] (adm.south) -- ++(0,-4mm) -| node[lab, above, pos=.2]{admit / evict} (pool.north east);
+\draw[arr] (pool.west) -- node[lab, above]{slot IDs} (moe.east |- pool.west);
+\draw[arr, cEight, thick] (host.north) -- node[lab, right, text=cEight]{async H2D copies} (pool.south);
+\end{tikzpicture}
+\end{document}

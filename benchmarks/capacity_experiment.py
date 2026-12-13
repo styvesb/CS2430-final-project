@@ -190,6 +190,11 @@ class CapacityWorker(SystemWorker):
         # A fifth field is the limit at the start of a pass ('new_mlp:16:0.85:1:8').
         # A sixth field gates prefetch: only in a pass that follows a pass with at least that many loads ('new_mlp:16:0.85:1::200').
         mode, _, adaptive_policy = mode.partition('@')   # opt-in 'head@policy': adaptive admission (residency/adaptive.py)
+        # opt-in 'new_resid@policy+lrn': the policy's admission plus learned time-to-next-use eviction (baselines/policy/learned_live.py)
+        # '+lrnnd' = the same scorer trained without any draft feature (control: does the draft information matter?)
+        nodraft = adaptive_policy.endswith('+lrnnd')
+        learned = adaptive_policy.endswith('+lrn') or nodraft
+        if learned: adaptive_policy = adaptive_policy.removesuffix('+lrnnd').removesuffix('+lrn'); assert adaptive_policy and mode == 'new_resid', "'+lrn' needs head new_resid and a policy"
         mode, budget, floor, rate, burst, gate = (mode.split(':') + ['', '', '', '', ''])[:6]
         # step29: a '+g' suffix ('dual+g:16:0.85:1', 'oraclexn+g:32:0.5:1') lets the eviction estimate read the current-pass
         # scores for layers that have not run yet (scheduler.evict_pass_scores, prototype worktree 7).
@@ -247,9 +252,22 @@ class CapacityWorker(SystemWorker):
                 artifact = dict(path=str(ckpt), sha256=sha(ckpt), kind='union_residual', positions=2)
                 self._resid_observer = LiveObserver('union_residual', {'union_residual': GraphReadout(artifact, 2)}, e)
                 self._resid_observer.artifact_sha256 = artifact['sha256']
-            tracker.observer = self._resid_observer; self._resid_observer.reset()
-            self._resid_observer.enabled = self._resid_observer.guided = True
-            runner.speculator._live_predictor = self._resid_observer
+            observer = self._resid_observer
+            if learned and not nodraft:
+                if not hasattr(self, '_lrn_observer'):
+                    from baselines.policy import learned_live
+                    d = os.environ['VPR_LEARNED_DIR']
+                    readout = learned_live.EnsembleReadout(d)
+                    import numpy as np, torch
+                    x = np.random.default_rng(2430).standard_normal((1, 2, 2048)).astype(np.float32)
+                    host = learned_live.cpu_reference(d, x); device = readout(torch.from_numpy(x).cuda()).cpu().numpy()
+                    check = dict(max_abs_diff=float(np.abs(host - device).max()), score_scale=float(np.abs(host).max()))
+                    print('LEARNED_HEADS_GPU', json.dumps(check), flush=True); assert check['max_abs_diff'] <= 1e-3 * max(1.0, check['score_scale'])
+                    self._lrn_observer = learned_live.LearnedLiveObserver(self._resid_observer, readout)
+                observer = self._lrn_observer
+            tracker.observer = observer; observer.reset()
+            observer.enabled = observer.guided = True
+            runner.speculator._live_predictor = observer
         if mode in self._heads or dual:
             tracker.observer = self._dual if dual else self._heads[mode]
             observer = tracker.observer; observer.mailbox.discard()
@@ -320,6 +338,8 @@ class CapacityWorker(SystemWorker):
         self.model_runner._proposal_tracker()
         assert preserve or len(e.cache.resident) == 0
         from residency import adaptive
+        from baselines.policy import learned_live
+        learned_live.uninstall(e.scheduler)   # outermost patch first; a no-op unless learned eviction ran before
         adaptive.uninstall(e.scheduler)       # every request starts from the default scheduler; a no-op unless a policy ran before
         adaptive_setup = None
         if adaptive_policy:
@@ -331,7 +351,14 @@ class CapacityWorker(SystemWorker):
             check_adaptive_head(self._adaptive_head, mode, guided)
             config = self._adaptive_configs[adaptive_policy]
             assert guided or not config.admission, 'adaptive admission needs a predictor mode'
+            if learned:
+                cache_name, directory = ('_lrn_models_nd', os.environ.get('VPR_LEARNED_DIR_NODRAFT')) if nodraft else ('_lrn_models', os.environ['VPR_LEARNED_DIR'])
+                if not hasattr(self, cache_name):
+                    setattr(self, cache_name, learned_live.load_artifacts(directory, horizon=int(os.environ.get('VPR_LEARNED_HORIZON', '4')), gpu_ahead=os.environ.get('VPR_LEARNED_GPU', '0') == '1'))
+                models = getattr(self, cache_name)
+                learned_live.install_class(e.scheduler, models[:2], models[2])
             adaptive.install(e.scheduler, config)
+            if learned: learned_live.install_hook(e.scheduler, None if nodraft else self._lrn_observer)
             adaptive_setup = dict(policy=adaptive_policy, admission=config.admission, eviction_rule=e.scheduler.eviction_rule, margin=config.margin, cost_ratio=config.cost_ratio,
                                   victim_weight=config.victim_weight, lookahead=e.scheduler.lookahead, controller=config.controller)
         return dict(setup=setup, adaptive=adaptive_setup, carried_residents=len(e.cache.resident), capacity=e.cache.capacity, residency_file=residency.__file__,
@@ -343,6 +370,10 @@ def _adaptive_diagnostics(self):
     from residency import adaptive
     e = self.model_runner.get_model()._residency_execution
     result = adaptive.diagnostics(e.scheduler)
+    from baselines.policy import learned_live
+    lrn = learned_live.diagnostics(e.scheduler)
+    if lrn is not None:
+        result = dict(result or {}, learned=dict(lrn, head_ns=getattr(getattr(self, '_lrn_observer', None), 'lrn_ns', None)))
     full = getattr(e.scheduler, 'full_trace', None)       # Belady modes: alignment/fallback/lookup-time evidence for this request
     if full is not None and full.mode == 'replay':
         result = dict(result or {}, full_trace=full.diagnostics())
@@ -563,6 +594,10 @@ def main():
     p.add_argument("--next-head-gpu", action="store_true", help="VPR_NEXT_HEAD_GPU=1: evaluate the next-pass head on the GPU")
     p.add_argument("--mlp-head-gpu", action="store_true", help="VPR_MLP_HEAD_GPU=1: evaluate the MLP head on the GPU")
     p.add_argument('--adaptive-file', default=None, help="JSON with 'policies': {name: AdaptiveConfig json}; enables modes 'head@name' (opt-in)")
+    p.add_argument('--learned-dir', default=None, help="trained learned-eviction scorer (ahead.pkl, ran.pkl, prior_freq.npy, heads_fold*.npz); enables '+lrn' modes")
+    p.add_argument('--learned-horizon', type=int, default=4)
+    p.add_argument('--learned-dir-nodraft', default=None, help="scorer trained without draft features, for '+lrnnd' modes")
+    p.add_argument('--learned-gpu', action='store_true', help='evaluate the pass-start (AHEAD) scorer on the GPU')
     p.add_argument('--eviction-rule', default='lru', choices=['lru', 'enu', 'enu_next'])
     p.add_argument('--eviction-decay', type=float, default=0.9)
     p.add_argument('--page-slots', type=int, default=0, help='split the pool into pages of this many slots (0 = one pool)')
@@ -592,6 +627,11 @@ def main():
     else: os.environ.pop('VPR_PREFETCH_LOOKAHEAD', None)
     os.environ['VPR_EVICTION_RULE'] = a.eviction_rule; os.environ['VPR_EVICTION_DECAY'] = str(a.eviction_decay)
     for key in ('VLLM_RESIDENCY_ORACLE_RECORD', 'VLLM_RESIDENCY_ORACLE_REPLAY', 'CS2430_TRACE_DIR'): os.environ.pop(key, None)
+    assert all(not m.endswith('+lrnnd') for m in modes) or a.learned_dir_nodraft, "'+lrnnd' modes need --learned-dir-nodraft"
+    if a.learned_dir_nodraft: os.environ['VPR_LEARNED_DIR_NODRAFT'] = str(Path(a.learned_dir_nodraft).resolve())
+    assert all(not (m.endswith('+lrn') or m.endswith('+lrnnd')) for m in modes) or (a.learned_dir and a.adaptive_file and a.eviction_rule == 'enu' and not a.page_slots), "'+lrn' modes need --learned-dir, --adaptive-file, --eviction-rule enu and a flat pool"
+    if a.learned_dir: os.environ['VPR_LEARNED_DIR'] = str(Path(a.learned_dir).resolve()); os.environ['VPR_LEARNED_HORIZON'] = str(a.learned_horizon); os.environ['VPR_LEARNED_GPU'] = '1' if a.learned_gpu else '0'
+    else: os.environ.pop('VPR_LEARNED_DIR', None)
     if a.adaptive_file: os.environ['VPR_ADAPTIVE_FILE'] = str(Path(a.adaptive_file).resolve())
     else: os.environ.pop('VPR_ADAPTIVE_FILE', None)
     import residency

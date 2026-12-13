@@ -99,11 +99,13 @@ def _store(capacity):
 def simulate(routing, segments, *, capacity, pass_scores=None, layer_ahead=None,
              lookahead=4, predicted_per_layer=8, l_min=2, tau=0.7, update='replace',
              prefetch_min_score=None, adaptive=None, eviction_rule=None, eviction_decay=None,
-             per_segment=False):
+             per_segment=False, scheduler_cls=None, setup=None, pre_pass=None):
     """Replay passes; return load/hit counts summed over all segments.
 
     routing: (n, 3, 48, 8). segments: iterables of row indices; each starts cold.
     pass_scores: (n, 48, 128) scores given at pass start, or None (demand).
+    scheduler_cls/setup/pre_pass: opt-in hooks (a ResidencyScheduler subclass; setup(scheduler, segment_index) after
+    construction; pre_pass(scheduler, row) before each begin_pass). All None keeps the original behaviour.
     layer_ahead: predictor with .predict(anchor, observed) -> (scores, conf);
     requires pass_scores for layers no anchor covers (SPICE uses a prior).
     """
@@ -128,7 +130,7 @@ def simulate(routing, segments, *, capacity, pass_scores=None, layer_ahead=None,
             if eviction_decay is not None:
                 os.environ['VPR_EVICTION_DECAY'] = str(eviction_decay)
         try:
-            scheduler = LayerAheadScheduler(cache, layers=LAYERS, experts=EXPERTS, lookahead=lookahead,
+            scheduler = (scheduler_cls or LayerAheadScheduler)(cache, layers=LAYERS, experts=EXPERTS, lookahead=lookahead,
                                             predicted_per_layer=predicted_per_layer)
         finally:
             for k, v in saved.items():
@@ -140,10 +142,14 @@ def simulate(routing, segments, *, capacity, pass_scores=None, layer_ahead=None,
             from residency.adaptive import install
             install(scheduler, adaptive(index) if callable(adaptive) else adaptive)
         scheduler.score_tie_rule = 'expert_id'
+        if setup is not None:
+            setup(scheduler, index)
         scheduler.update = update
         if prefetch_min_score is not None:   # drop selected experts scoring below this (per layer)
             scheduler.prefetch_min_score = float(prefetch_min_score)
         for row in segment:
+            if pre_pass is not None:
+                pre_pass(scheduler, row)
             scheduler.begin_pass(None if pass_scores is None else pass_scores[row])
             for layer in range(LAYERS):
                 rows = routing[row, :, layer].tolist()
