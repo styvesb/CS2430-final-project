@@ -62,3 +62,8 @@ runtime/
 
 # Experiment results stay local (on the instance and laptops), not in Git.
 bottleneck_study/
+
+# spmoe incomplete implementation
+tests/test_spmoe.py
+docs/spmoe.md
+baselines/spmoe/
