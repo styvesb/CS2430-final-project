@@ -1,0 +1,67 @@
+################ NO-DRAFT CONTROL (+lrnnd), cold check at 614 slots, 30 held-out test prompts (team Table 7: 9,327 copies/request)
+== followup_v1/nodraft_check/slots614: slots 614, [24] tokens, 60 of 60 rows used, 30 prompts, prompts with a token mismatch across modes/repetitions: 0
+  default    mean latency  11.46 s (first token  2.07 s)  copies/request   14295.6  prefetch copies/request     0.0 (never used   0.0)
+  no-draft   mean latency   7.86 s (first token  2.07 s)  copies/request    9327.2  prefetch copies/request  1014.0 (never used  30.1)
+  no-draft  / default  latency 0.686 [0.670, 0.701]  faster on 30/30  copies 0.652
+
+################ NO-DRAFT CONTROL with a WARM CACHE, 30 held-out test prompts, 24 tokens (warm rows only; 'cold session' column = the earlier four-policy warm session, i.e. a repeat)
+== followup_v1/warm_heldout_nodraft/slots246: slots 246, [24] tokens, 145 of 150 rows used, 29 prompts, prompts with a token mismatch across modes/repetitions: 0
+  default    mean latency  11.59 s (first token  2.07 s)  copies/request   14449.3  prefetch copies/request     0.0 (never used   0.0)
+  ENU        mean latency  10.00 s (first token  1.98 s)  copies/request   12101.2  prefetch copies/request     0.0 (never used   0.0)
+  adm+ENU    mean latency   9.68 s (first token  1.98 s)  copies/request   12104.3  prefetch copies/request  1726.2 (never used  35.1)
+  final      mean latency   9.46 s (first token  1.99 s)  copies/request   11656.0  prefetch copies/request  1363.7 (never used  28.4)
+  no-draft   mean latency   9.65 s (first token  1.99 s)  copies/request   12005.7  prefetch copies/request  1700.1 (never used  38.1)
+  ENU       / default  latency 0.863 [0.854, 0.872]  faster on 29/29  copies 0.837
+  adm+ENU   / default  latency 0.835 [0.828, 0.843]  faster on 29/29  copies 0.838
+  final     / default  latency 0.816 [0.811, 0.822]  faster on 29/29  copies 0.807
+  no-draft  / default  latency 0.833 [0.826, 0.840]  faster on 29/29  copies 0.831
+  adm+ENU   / ENU      latency 0.968 [0.964, 0.971]  faster on 29/29  copies 1.000
+  final     / ENU      latency 0.946 [0.938, 0.953]  faster on 29/29  copies 0.963
+  no-draft  / ENU      latency 0.965 [0.960, 0.970]  faster on 29/29  copies 0.992
+  final     / adm+ENU  latency 0.977 [0.972, 0.982]  faster on 29/29  copies 0.963
+  no-draft  / adm+ENU  latency 0.997 [0.994, 1.001]  faster on 17/29  copies 0.992
+  no-draft  / final    latency 1.020 [1.016, 1.025]  faster on 0/29  copies 1.030
+  default    this / cold session (29 prompts): latency 1.001 [1.001, 1.001]  copies 1.000
+  ENU        this / cold session (29 prompts): latency 1.001 [1.001, 1.001]  copies 1.000
+  adm+ENU    this / cold session (29 prompts): latency 1.001 [1.001, 1.001]  copies 1.000
+  final      this / cold session (29 prompts): latency 1.001 [1.001, 1.001]  copies 1.000
+== followup_v1/warm_heldout_nodraft/slots614: slots 614, [24] tokens, 145 of 150 rows used, 29 prompts, prompts with a token mismatch across modes/repetitions: 0
+  default    mean latency  11.56 s (first token  2.07 s)  copies/request   14429.0  prefetch copies/request     0.0 (never used   0.0)
+  ENU        mean latency   8.04 s (first token  1.78 s)  copies/request    9348.1  prefetch copies/request     0.0 (never used   0.0)
+  adm+ENU    mean latency   7.81 s (first token  1.78 s)  copies/request    9354.1  prefetch copies/request  1119.0 (never used  24.8)
+  final      mean latency   7.34 s (first token  1.79 s)  copies/request    8510.4  prefetch copies/request   777.7 (never used  16.0)
+  no-draft   mean latency   7.65 s (first token  1.79 s)  copies/request    9050.3  prefetch copies/request  1066.9 (never used  31.4)
+  ENU       / default  latency 0.696 [0.679, 0.712]  faster on 29/29  copies 0.648
+  adm+ENU   / default  latency 0.676 [0.662, 0.689]  faster on 29/29  copies 0.648
+  final     / default  latency 0.635 [0.624, 0.646]  faster on 29/29  copies 0.590
+  no-draft  / default  latency 0.662 [0.649, 0.674]  faster on 29/29  copies 0.627
+  adm+ENU   / ENU      latency 0.972 [0.968, 0.976]  faster on 29/29  copies 1.001
+  final     / ENU      latency 0.913 [0.901, 0.925]  faster on 29/29  copies 0.910
+  no-draft  / ENU      latency 0.952 [0.942, 0.961]  faster on 28/29  copies 0.968
+  final     / adm+ENU  latency 0.939 [0.930, 0.949]  faster on 29/29  copies 0.910
+  no-draft  / adm+ENU  latency 0.979 [0.971, 0.988]  faster on 24/29  copies 0.968
+  no-draft  / final    latency 1.043 [1.036, 1.049]  faster on 0/29  copies 1.063
+  default    this / cold session (29 prompts): latency 1.000 [1.000, 1.001]  copies 1.000
+  ENU        this / cold session (29 prompts): latency 1.001 [1.001, 1.001]  copies 1.000
+  adm+ENU    this / cold session (29 prompts): latency 1.001 [1.000, 1.001]  copies 1.000
+  final      this / cold session (29 prompts): latency 1.001 [1.000, 1.001]  copies 1.000
+== followup_v1/warm_heldout_nodraft/slots983: slots 983, [24] tokens, 145 of 150 rows used, 29 prompts, prompts with a token mismatch across modes/repetitions: 0
+  default    mean latency   7.39 s (first token  2.02 s)  copies/request    8527.4  prefetch copies/request     0.0 (never used   0.0)
+  ENU        mean latency   6.57 s (first token  1.58 s)  copies/request    7264.4  prefetch copies/request     0.0 (never used   0.0)
+  adm+ENU    mean latency   6.43 s (first token  1.58 s)  copies/request    7270.6  prefetch copies/request   741.8 (never used  17.7)
+  final      mean latency   5.97 s (first token  1.61 s)  copies/request    6486.2  prefetch copies/request   535.3 (never used  10.3)
+  no-draft   mean latency   6.23 s (first token  1.60 s)  copies/request    6907.4  prefetch copies/request   683.5 (never used  23.6)
+  ENU       / default  latency 0.889 [0.870, 0.907]  faster on 28/29  copies 0.852
+  adm+ENU   / default  latency 0.869 [0.852, 0.887]  faster on 29/29  copies 0.853
+  final     / default  latency 0.808 [0.798, 0.817]  faster on 29/29  copies 0.761
+  no-draft  / default  latency 0.842 [0.833, 0.851]  faster on 29/29  copies 0.810
+  adm+ENU   / ENU      latency 0.978 [0.974, 0.983]  faster on 27/29  copies 1.001
+  final     / ENU      latency 0.909 [0.896, 0.923]  faster on 29/29  copies 0.893
+  no-draft  / ENU      latency 0.947 [0.935, 0.960]  faster on 27/29  copies 0.951
+  final     / adm+ENU  latency 0.929 [0.918, 0.942]  faster on 29/29  copies 0.892
+  no-draft  / adm+ENU  latency 0.968 [0.957, 0.980]  faster on 23/29  copies 0.950
+  no-draft  / final    latency 1.042 [1.036, 1.048]  faster on 0/29  copies 1.065
+  default    this / cold session (29 prompts): latency 1.006 [1.006, 1.007]  copies 1.000
+  ENU        this / cold session (29 prompts): latency 1.002 [1.001, 1.002]  copies 1.000
+  adm+ENU    this / cold session (29 prompts): latency 1.002 [1.001, 1.002]  copies 1.000
+  final      this / cold session (29 prompts): latency 1.005 [1.005, 1.006]  copies 1.000
