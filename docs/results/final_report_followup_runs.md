@@ -1,6 +1,7 @@
 # Follow-up runs for the final report (Dec 15, 2026)
 
-Author: Andrew. Status: proposal for the team; nothing in the draft has been edited.
+Author: Andrew. Status: proposal for the team; nothing in the draft has been edited. Updated later on Dec 15 with the
+team's answers to the open items (Section 6).
 
 **Summary.** I reran the draft's main live comparisons on the team branch and added runs that fill gaps in the comparison:
 a warm cache, the host-path fixes, more held-out prompts at 96 tokens, draft top-8 at the blank table cells, a per-layer
@@ -174,8 +175,8 @@ The defaults match the draft's main table (10.83, 10.82, 10.25, 7.75 s). The val
 There, fixed-budget prefetching under LRU displaces experts that are still needed, and it costs more than it saves.
 
 **For the report.** Pro: completes the main table, and the 14% regression supports "evict first, prefetch selectively"
-with a measured example. Con: these sessions are separate from the main sweep, and the head is unverified against the
-draft's column (see open items). Recommendation: fill the four cells once the head is confirmed.
+with a measured example. Con: these sessions are separate from the main sweep. The head is the one behind the draft's
+column (same sha256, Section 6). Recommendation: fill the four cells.
 
 ### F. Per-layer LRU baseline
 
@@ -278,7 +279,8 @@ thirds at 16%. Much of the eviction gain is in the draft's signal about the next
 
 **For the report.** Pro: adds a simple-versus-learned comparison and supports the future-work paragraph with a
 measurement. Con: one more policy to explain, benchmark prompts only, and the two ratios have different reference
-policies, so the comparison is indirect. Recommendation: optional; one sentence in Section 5.
+policies, so the comparison is indirect. The head was trained on the training split only (Section 6). Recommendation:
+optional; one sentence in Section 5.
 
 ## 4. Suggested edits to the draft
 
@@ -286,16 +288,22 @@ policies, so the comparison is indirect. Recommendation: optional; one sentence 
    warm cache; the draft adds 2-4% in both (run G).
 2. **Limitations, Scope.** Replace "cold caches" with the warm-cache result (runs B and G).
 3. **Limitations, Evidence.** Replace "measured in a later session" with the paired check (run A).
-4. **Main table.** Fill the draft top-8 column at 6, 10, 12 and 14% (run E), after confirming the head.
+4. **Main table.** Fill the draft top-8 column at 6, 10, 12 and 14% (run E).
 5. **Baselines or discussion.** Add the per-layer LRU comparison and its decode-only caveat (run F).
 6. **Held-out table.** Use the 30-prompt 96-token rows (run D).
 7. **Section 5 (optional).** Cite the next-pass head result (run H) and the host-fix result (run C).
 
 ## 5. SPICE comparison
 
-Nothing changed here. The SPICE-style comparison in the draft is a replay on the validation split at 1, 2, 4, 8, 16, 32
-and 48%. The code is in `baselines/spice/`, but the step-12,000 checkpoint, its predictions and
-`experiments/spice_rebuild_v2/` are not on the instance I used.
+No new SPICE numbers yet. The SPICE-style comparison in the draft is a replay on the validation split at 1, 2, 4, 8, 16,
+32 and 48%. The code is in `baselines/spice/`. The step-12,000 checkpoint (`best.pt`, sha256 `fb387a8a...`) and its
+validation predictions (`spice_predictions_validation_v2.npz`, `dfb08e90...`) are in the GitHub release
+`spice-rebuild-v2`:
+
+```bash
+gh release download spice-rebuild-v2 -D experiments/spice_rebuild_v2
+cd experiments/spice_rebuild_v2 && sha256sum -c hashes.txt --ignore-missing
+```
 
 | Option | Needs | Pro | Con |
 |---|---|---|---|
@@ -304,15 +312,57 @@ and 48%. The code is in `baselines/spice/`, but the step-12,000 checkpoint, its 
 | Live SPICE | New code: `capacity_experiment.py` has no SPICE mode | The only way to a measured comparison | Implementation work, not a run; out of scope before submission |
 | Leave as is | Nothing | The draft already states it is a replay-only reimplementation | No 10% point |
 
-Recommendation: do the first option if the predictions file is easy to find; otherwise leave as is.
+Recommendation: do the first option, and the second if GPU time allows (Section 6 has the commands).
 
-## 6. Open items for the team
+## 6. Team answers and next runs
 
-* **Styves or Myriam:** where are `experiments/spice_rebuild_v2/` and the SPICE checkpoint?
-* **Draft top-8 head:** run E used `experiments/vpr_prediction_scaling_20261106_v2/1463/ridge_best.npz`. None of my sizes
-  overlaps the draft's (4, 8, 16%), so please confirm this is the head behind the draft's column.
-* **Next-pass head provenance:** please confirm the `next_ridge` artifact was trained on the training split only.
-* **Which runs go in:** my suggestion is A, B, D, E, F and G in the paper, C and H as single sentences.
+Answers received on Dec 15:
+
+* **Draft top-8 head: confirmed.** The main-sweep sessions record
+  `experiments/vpr_prediction_scaling_20261106_v2/1463/ridge_best.npz` with sha256 `bfd1ce7527a1...`. All four of my run E
+  sessions record the same file and the same hash (`bfd1ce7527a16ca9...`).
+* **Next-pass head: training split only.** The head and its combiner were fitted on the 1,463 training requests of the
+  merged dataset (train 1,463 / validation 75 / test 75), with the ridge strength chosen on validation
+  (`docs/results/bottleneck_study.md`). Run H used `bottleneck_20261123T011513Z/step14_next_pass/next_pass_head.npz`,
+  sha256 `8c86e28f...`.
+* **SPICE files:** in the release `spice-rebuild-v2` (Section 5).
+* **Learned-eviction heads:** in the release `learned-eviction-v1` (`heads_fold0-3.npz`); see the deviation note in
+  Section 7.
+
+Still open: which runs go in. My suggestion is A, B, D, E, F and G in the paper, C and H as single sentences.
+
+A second machine (g6e.8xlarge, one L40S) is available. Suggested runs, in order:
+
+1. **Calibration (about 20 minutes).** Repeat the 10% session of run A and compare with mine. Copies per request are
+   deterministic and must match exactly: 13,578.3 (default), 9,725.6 (ENU), 9,735.3 (admission + ENU), 9,159.7 (ours).
+   The default should be near 10.84 s and ours / default near 0.713. If latency differs, use only same-machine,
+   same-session ratios from that machine.
+2. **SPICE replay at 6, 10, 12 and 14% (CPU only).** The other rows of the replay table need the same four sizes from
+   `baselines.policy.replay --suite final`, or the new columns will hold SPICE alone.
+
+   ```bash
+   .venv/bin/python -m baselines.spice.capacity_replay \
+     --spice-predictions experiments/spice_rebuild_v2/spice_predictions_validation_v2.npz \
+     --output experiments/spice_rebuild_v2/replay_trained_validation_fine_v1 \
+     --capacities 369,614,737,860 --workers 24
+   ```
+3. **SPICE on the held-out test split.** Collect target states (`baselines.spice.collect_states`; 7 minutes of GPU and
+   36 GB of disk in `spice_1_export_and_collection.md`), predict with `baselines.spice.predict --split test` and
+   `best.pt`, then `baselines.spice.capacity_replay --split test`. Our own rows need the same split.
+4. **Per-layer LRU at 96 tokens (about 2 hours).** Tests the untested point in run F, that the whole-request penalty
+   shrinks for long outputs. 30 held-out prompts at 624 and 960 slots: one per-layer session (`--page-slots 13` and
+   `20`, default only) and one single-pool session (default, ENU only, ours) per size, all on the same machine.
+5. **The full test split, cold, 24 tokens (about 3.5 hours).** `--prompts 71` with default, ENU only, draft top-8,
+   admission + ENU, ours and the no-draft control in one session per size, so the held-out table rests on all 71
+   prompts.
+
+Rules for that machine: keep the thread settings of the run scripts (`OPENBLAS_NUM_THREADS=4` and the others), and do not
+run CPU replays while a timed session is running (`final_sweep.md`: concurrent CPU work inflates host-bound timings by up
+to 2x). Durations for items 4 and 5 are estimates from my session times; I have no timing for items 2 and 3 beyond the
+7-minute collection.
+
+Not suggested: a live SPICE mode or batched serving (both need new code), and repeating the main sweep at the other
+eight sizes (about 7 hours for numbers that already reproduce).
 
 ## 7. Method and deviations from the team protocol
 
@@ -327,8 +377,9 @@ team's copies per request exactly (9,376.1 and 8,790.4); the 12 CPU tests pass.
 
 Deviations:
 
-* **Learned-eviction heads.** `heads_fold{0..3}.npz` were regenerated because the GitHub release was missing. Behaviour
-  matches the team's exactly on the check session.
+* **Learned-eviction heads.** `heads_fold{0..3}.npz` were regenerated because I did not find the release; they are in
+  `learned-eviction-v1`, so regenerating was unnecessary. Behaviour matches the team's exactly on the check session
+  (identical copies per request), so no result is affected.
 * **96 tokens.** 30 prompts x 1 repetition, not 5 x 2.
 * **Warm cache.** Policies run in sequence, not interleaved; the first request of each sequence is excluded.
 * **Host fixes.** `--group-fastpath --async-remap` without `--plan-fast`.
