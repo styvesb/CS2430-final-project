@@ -109,7 +109,7 @@ def analyze(npz, row):
     between = float(np.maximum(g1 - g0, 0.0).sum()); between_busy = float((busy_until(g1) - busy_until(g0)).sum())
 
     # passes
-    lp, lid = d['layer_pass'], d['layer_id']
+    lid = d['layer_id']
     ends = d['layer_finished_ms'][lid == lid.max()]
     edges = np.concatenate([[0.0], ends]); passes = len(ends)
     which = np.clip(np.searchsorted(ends, done, side='left'), 0, passes - 1)

@@ -12,7 +12,7 @@ from pathlib import Path
 
 import numpy as np
 
-from baselines.spice.evaluate import CHECKPOINTS, DATASET, draft_scores, evaluation_rows, sha256
+from baselines.spice.evaluate import CHECKPOINTS, DATASET, evaluation_rows, sha256
 from dataset_utils import load_dataset, request_segments, split_masks
 from residency.adaptive import AdaptiveConfig
 

@@ -12,7 +12,6 @@ import time
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
-import numpy as np
 
 from baselines.spice.evaluate import (CHECKPOINTS, DATASET, draft_scores, evaluation_rows, sha256,
                                       write_csv, write_json)

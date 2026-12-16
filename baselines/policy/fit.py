@@ -8,7 +8,7 @@ Calibrator: isotonic map from the head's raw score to P(expert in the pass union
 import numpy as np
 
 from baselines.spice.predictors import occurrence_scores
-from residency.adaptive import AGE_EDGES, NEVER, Calibrator, age_bucket
+from residency.adaptive import NEVER, Calibrator, age_bucket
 
 LAYERS, EXPERTS = 48, 128
 

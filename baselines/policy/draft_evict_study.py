@@ -234,7 +234,6 @@ def main(argv=None):
     _S.update(P_orc=P_orc, S_orc=S_orc, routing=routing, segments=segments, scores=scores, calibrators=calibrators, reuse=reuse, fold=fold,
               P_cur=P_cur, P_stack=P_stack, S_next=S_next, combiners=combiners)
     if any(parse(x)['lrn'] for x in specs):
-        import pickle
         _S['lrn_models'] = {k: load_model(args.learned / f'{k}.pkl') for k in ('ahead', 'ran')}
         _S['lrn_prior'] = np.load(args.learned / 'prior_freq.npy')
         _S['lrn_version'] = json.loads((args.learned / 'config.json').read_text()).get('version', 'v1')

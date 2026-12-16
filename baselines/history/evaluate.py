@@ -5,10 +5,8 @@
 Tuning (beta, w) uses validation only. --split test needs the frozen --beta/--w and is run once.
 """
 import argparse
-import itertools
 import subprocess
 import sys
-import time
 from pathlib import Path
 
 import numpy as np
@@ -86,7 +84,7 @@ def main(argv=None):
     best_hist = max([r for r in results if r['predictor'] == 'history_only'], key=lambda r: (r['recall8'], r['occurrence8']))
     print('best blend', {k: best[k] for k in ('beta', 'w', 'recall8')}, '| best history only',
           {k: best_hist[k] for k in ('beta', 'recall8')}, flush=True)
-    chosen = best_blend = blend(draft, cache[best['beta']], best['w'])
+    chosen = blend(draft, cache[best['beta']], best['w'])
     budget = {name: precision_at_budget(s, labels) for name, s in
               [(args.head, draft), ('history_only', cache[best_hist['beta']] + 1e-6 * prior.distribution[None]),
                ('blend', chosen)]}

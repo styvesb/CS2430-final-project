@@ -12,7 +12,7 @@ them, what we built, what we tested and what we found. Numbers are live measurem
 | **Final report (PDF)** | `reports/final/build/main.pdf` |
 | Final report sources | `reports/final/` (`main.tex`, `sec_intro.tex`, `sec_design.tex`, `sec_eval.tex`, `sec_related.tex`, `sec_limits.tex`, `sec_appendix.tex`, `references.bib`) |
 | Report figures and tables (generated) | `reports/final/figures/`, `reports/final/tables/`; scripts `reports/final/make_figures.py`, `make_tables.py` |
-| Git branch | `feature/verify-pass-residency` on `github.com/styvesb/CS2430-final-project` |
+| Git branch | `main` on `github.com/styvesb/CS2430-final-project` (the team branch `feature/verify-pass-residency` was merged on Dec 15) |
 | vLLM fork (submodule) | `runtime/vllm`, branch `feature/cpu-backed-experts` on `github.com/styvesb/vllm` |
 | Live runner (all live experiments) | `benchmarks/capacity_experiment.py` |
 | Residency runtime (cache, scheduler, admission) | `residency/` (`scheduler.py`, `cache.py`, `adaptive.py`, `live_predictors.py`) |
@@ -27,7 +27,6 @@ them, what we built, what we tested and what we found. Numbers are live measurem
 ### Setting up a new instance
 ```bash
 git clone git@github.com:styvesb/CS2430-final-project.git && cd CS2430-final-project
-git checkout feature/verify-pass-residency
 git submodule update --init runtime/vllm            # vLLM fork with our hooks; build/install it into .venv-residency (scripts/setup_residency_env.py, docs/runtime.md)
 hf download Qwen/Qwen3-30B-A3B --local-dir models/qwen3-target
 hf download AngelSlim/Qwen3-a3B_eagle3 --local-dir models/eagle3-draft

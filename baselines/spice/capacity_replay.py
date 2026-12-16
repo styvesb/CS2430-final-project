@@ -15,14 +15,11 @@ Per capacity S (memory budget) the variants are:
       --capacities 61,123,246,492,983,1984,2976 --workers 6 --pid-file experiments/X/replay_pids.txt
 """
 import argparse
-import json
 import multiprocessing
-import os
 import time
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
-import numpy as np
 
 from dataset_utils import load_dataset, split_masks
 

@@ -3,7 +3,6 @@ usage: latency_model.py LABEL DIR [DIR ...]   (repeat groups separated by '--')
 a is the wall-clock cost of one expert load (the link needs 0.7045 ms for one), b the per-pass cost that is not
 transfer (GPU compute + host work), c the per-request constant. Passes include the prefill pass."""
 import json, sys
-from collections import defaultdict
 from pathlib import Path
 import numpy as np
 groups = []; cur = []

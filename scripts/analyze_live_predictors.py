@@ -60,7 +60,7 @@ def paired(rows,reference):
 
 def summarize(rows,diagnostics):
     times=[r['timing']['amortized_decode_ms_per_token_after_first'] for r in rows]
-    counters=[];host=[]
+    counters=[]
     for row in rows:
         d=row['diagnostics'];e=d['execution'];s=e['scheduler'];life=e['load_lifecycle']['counts']
         p=d.get('prediction',{}).get('stats',{})
