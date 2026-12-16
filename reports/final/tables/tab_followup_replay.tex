@@ -1,0 +1,17 @@
+\begin{tabular}{lccccccc}
+\toprule
+ & \multicolumn{4}{c}{Validation split} & \multicolumn{3}{c}{Test split} \\
+\cmidrule(lr){2-5}\cmidrule(lr){6-8}
+Approach & 6\% & 10\% & 12\% & 14\% & 4\% & 10\% & 16\% \\
+\midrule
+Draft top-8 + LRU & 0.863 & 0.775 & 0.831 & 0.982 & 0.911 & 0.780 & 0.959 \\
+Previous pass + LRU & 0.916 & 0.781 & 0.799 & 0.963 & 0.989 & 0.788 & 1.006 \\
+MoE-Infinity-style + LRU & 1.031 & 0.941 & 1.042 & 1.297 & 1.088 & 0.954 & 1.146 \\
+SPICE-style (equal memory) & 0.975 & 0.977 & 1.106 & 1.188 & 0.977 & 0.980 & 1.023 \\
+SPICE-style + ENU (equal memory) & 0.761 & 0.616 & 0.651 & 0.898 & 0.859 & 0.628 & 0.950 \\
+SPICE-style + ENU (memory not charged) & 0.732 & 0.593 & 0.627 & 0.865 & 0.825 & 0.606 & 0.916 \\
+ENU only & 0.708 & 0.572 & 0.603 & 0.830 & 0.798 & 0.583 & 0.879 \\
+Admission + ENU & 0.694 & 0.561 & 0.592 & 0.816 & 0.781 & 0.573 & 0.864 \\
+\textbf{Ours} & \textbf{0.653} & \textbf{0.504} & \textbf{0.524} & \textbf{0.714} & \textbf{0.752} & \textbf{0.511} & \textbf{0.742} \\
+\bottomrule
+\end{tabular}

@@ -3,7 +3,7 @@
 \subsection{Full Results}
 \label{sec:app-full}
 \begin{table}[H]
-\caption{Live results: mean request latency of the default and paired ratio to it (95\% prompt-bootstrap CI) for every policy and cache size; 10 benchmark prompts $\times$ 3 repetitions, 24 tokens. Bold: our policy (admission + learned eviction); Adm.\,+\,ENU is the same policy with ENU eviction. Our policy was measured with the default in its own session; the other columns come from earlier sessions, each relative to its own default, whose latency is shown. Slots above 1{,}023 use paged pools.}
+\caption{Live results: mean request latency of the default and paired ratio to it (95\% prompt-bootstrap CI) for every policy and cache size; 10 benchmark prompts $\times$ 3 repetitions, 24 tokens. Bold: our policy (admission + learned eviction); Adm.\,+\,ENU is the same policy with ENU eviction. Our policy was measured with the default in its own session; the other columns come from earlier sessions, each relative to its own default, whose latency is shown; draft top-8 at 6\%, 10\%, 12\% and 14\% comes from follow-up sessions with the same head and protocol (\cref{sec:app-followup}). Slots above 1{,}023 use paged pools.}
 \label{tab:main}
 \centering\footnotesize\setlength{\tabcolsep}{2.4pt}
 \input{tables/tab_main}
@@ -66,7 +66,58 @@ The model was trained on the 1{,}463 training requests only, selected on the val
 
 \subsection{SPICE-Style Reimplementation}
 \label{sec:app-spice}
-SPICE~\cite{lyu2026spice} is not public, so we rebuilt its predictor from the paper: starting from the target's hidden state at the current layer, it runs the target's frozen attention and routers, with trained low-rank surrogates in place of the experts, to predict the target's expert scores one to six layers ahead (the paper does not give its horizon). We trained it on 400 sampled training requests (target hidden states collected for 550 requests, routing agreement with vLLM 0.981); the best checkpoint (step 12{,}000, SHA-256 \texttt{fb387a8a\ldots}) reaches validation recall@8 of 0.491 averaged over lookaheads, and its validation predictions are hashed \texttt{dfb08e90\ldots}. Replay uses our scheduler and cost model. Native SPICE prefetches about 403 experts per pass (93\% used) on LRU, with no ENU; its confidence rarely permits more than one layer of lookahead. Equal memory charges its surrogate weights (about 406\,MB) 43 slots, and its 4.6\,ms per-layer compute (measured on our reimplementation) is not charged, which favors SPICE. In replay it stays near 0.975 of default at 2--8\%, is 1.26 at 1\% and about 1.0 at 16--48\%; adding ENU eviction gives 0.68 at 8\%, still behind admission + ENU (0.62) and ours (0.57).
+SPICE~\cite{lyu2026spice} is not public, so we rebuilt its predictor from the paper: starting from the target's hidden state at the current layer, it runs the target's frozen attention and routers, with trained low-rank surrogates in place of the experts, to predict the target's expert scores one to six layers ahead (the paper does not give its horizon). We trained it on 400 sampled training requests (target hidden states collected for 550 requests, routing agreement with vLLM 0.981); the best checkpoint (step 12{,}000, SHA-256 \texttt{fb387a8a\ldots}) reaches validation recall@8 of 0.491 averaged over lookaheads, and its validation predictions are hashed \texttt{dfb08e90\ldots}. Replay uses our scheduler and cost model. Native SPICE prefetches about 403 experts per pass (93\% used) on LRU, with no ENU; its confidence rarely permits more than one layer of lookahead. Equal memory charges its surrogate weights (about 406\,MB) 43 slots, and its 4.6\,ms per-layer compute (measured on our reimplementation) is not charged, which favors SPICE. In replay it stays near 0.975 of default at 2--8\%, is 1.26 at 1\% and about 1.0 at 16--48\%; adding ENU eviction gives 0.68 at 8\%, still behind admission + ENU (0.62) and ours (0.57). \cref{tab:followup-replay} adds four sizes between 6\% and 14\% and the test split.
+
+\subsection{Follow-Up Checks}
+\label{sec:app-followup}
+After the main sweep we ran further sessions to test the caveats of \cref{sec:limits}, with the same code, harness, frozen policy files and analysis. Every session passed the identical-token check.
+
+\textbf{All policies in one session, and a second machine.} \cref{tab:followup-paired} repeats the benchmark protocol at 4\%, 10\% and 16\% with the default, ENU only, admission + ENU and our policy interleaved in one session. Every ratio to the default is within 0.003 of \cref{tab:main}, so comparing policies through the defaults of separate sessions did not bias the main table. The ratios of our policy to ENU only are now paired and agree with \cref{tab:draftvalue} within 0.001. A second machine (AWS g6e.8xlarge, same GPU) repeated the 10\% session: expert copies per request and output tokens were identical for every policy, and our policy's ratio to the default was 0.712 [0.695, 0.733]. It also repeated the 71-prompt sessions of \cref{tab:followup-heldout} and the 96-token sessions of \cref{tab:followup-perlayer}, with identical copies and tokens and every ratio within 0.003.
+
+\begin{table}[H]
+\caption{All four policies interleaved in one session per cache size (10 benchmark prompts $\times$ 3 repetitions, 24 tokens, cold cache): paired latency ratio to the default, and of our policy to ENU only and to admission + ENU (95\% CI).}
+\label{tab:followup-paired}
+\centering\footnotesize\setlength{\tabcolsep}{3.5pt}
+\input{tables/tab_followup_paired}
+\end{table}
+
+\textbf{Draft top-8 at more sizes.} \cref{tab:main} now includes draft top-8 with LRU at 6\%, 10\%, 12\% and 14\% of experts. It is 5--11\% faster than the default from 6\% to 12\%, far behind ENU alone, and 4\% slower at 14\%, where it makes 9\% more expert copies than the default.
+
+\textbf{Warm cache.} In \cref{tab:followup-warm} each policy processes 30 held-out prompts as one sequence without clearing its expert cache; the first request starts cold and is not counted. Our policy is 18\%, 37\% and 19\% faster than the default, slightly more than from a cold cache on the same prompts (\cref{tab:heldout}). The no-draft eviction model, which gains nothing from a cold cache, is 2\% and 3\% faster than admission + ENU at 10\% and 16\% here, and the draft-informed model is a further 4\% faster at both sizes.
+
+\begin{table}[H]
+\caption{Warm expert cache (29 held-out prompts after a first uncounted one, 24 tokens, each policy as one sequence): paired latency ratios (95\% CI). ``No draft'' is the eviction model trained without the two draft scores.}
+\label{tab:followup-warm}
+\centering\footnotesize\setlength{\tabcolsep}{3.5pt}
+\input{tables/tab_followup_warm}
+\end{table}
+
+\textbf{More held-out prompts and longer outputs.} \cref{tab:followup-heldout} uses all 71 test-split prompts of at most 900 characters at 24 tokens, with six policies interleaved in one session per size, and 30 of them at 96 tokens. The 24-token ratios are within about 0.01 of \cref{tab:heldout}, with narrower intervals; the 96-token intervals are three to four times narrower than those from five prompts.
+
+\begin{table}[H]
+\caption{Held-out test-split prompts, follow-up sessions (cold cache, one repetition, all listed policies interleaved in one session per row): paired ratio to the default (95\% CI). ``No draft'' is admission with the no-draft eviction model.}
+\label{tab:followup-heldout}
+\centering\footnotesize\setlength{\tabcolsep}{2.4pt}
+\input{tables/tab_followup_heldout}
+\end{table}
+
+\textbf{Per-layer LRU.} \cref{tab:followup-perlayer} compares 48 per-layer LRU pools of 13 or 20 slots (624 or 960 in total, 10\% and 16\% of experts) with one shared pool of the same total size, on the same prompts in two sessions. Within a pool LRU no longer evicts across layers, but a prompt needs more experts in a layer than its pool holds. Per-layer pools take two to four times longer to the first token. After the first token they are faster than the shared-pool default, slower than ENU alone at 624 slots and as fast or slightly faster at 960, and slower than our policy except for a tie at 960 slots and 24 tokens. At 96 tokens per-layer LRU is 16\% faster than the shared-pool default at 624 slots and ties it at 960, while our policy is 30\% and 19\% faster than per-layer LRU. Inside per-layer pools the eviction rule hardly matters: with ENU or our policy in place of LRU, 24-token latency changed by at most 1\%.
+
+\begin{table}[H]
+\caption{Per-layer LRU (48 pools) against one shared pool with the same number of slots (cold cache; 24 tokens: benchmark prompts $\times$ 3 repetitions; 96 tokens: held-out prompts): time to the first token, and latency of per-layer LRU divided by that of each shared-pool policy (95\% CI; above 1 means per-layer LRU is slower).}
+\label{tab:followup-perlayer}
+\centering\scriptsize\setlength{\tabcolsep}{2.4pt}
+\input{tables/tab_followup_perlayer}
+\end{table}
+
+\textbf{Replay at more sizes and on the test split.} \cref{tab:followup-replay} extends \cref{tab:replay} to the sizes around the best live result and to the 75 test-split requests (a rerun at 16\% reproduces \cref{tab:replay} exactly). The ranking does not change. SPICE-style with ENU is slower than ENU alone in every column, also when its 43 slots of predictor memory are not charged, so its predictions do not pay for their copies under our cost model. At equal memory SPICE-style with LRU is slower than the default at 12\% and 14\%, where the default improves fastest with cache size and the slots given up cost most. Previous pass is close to draft top-8 at 10\% and better at 12\% and 14\%, so a fixed prefetch budget makes poor use of the draft's accuracy.
+
+\begin{table}[H]
+\caption{Modeled time relative to the default in CPU replay at further cache sizes (validation split) and on the test split (lower is better; bold: best per column). Same scheduler, cost model and frozen settings as \cref{tab:replay}.}
+\label{tab:followup-replay}
+\centering\small
+\input{tables/tab_followup_replay}
+\end{table}
 
 \subsection{Reproducibility}
 \textbf{Code and data.} The repository (branch \path{feature/verify-pass-residency}) contains the runtime patches (pinned submodule), the policies (\path{residency/}, \path{baselines/policy/}), the live runner (\path{benchmarks/capacity_experiment.py}) and the analysis scripts (\path{benchmarks/sweep_analysis.py}, \path{sweep_figures.py}, \path{reports/final/make_figures.py}). Prompts, splits and their hashes are in \path{prompts/workload_v2.*}; the merged dataset has SHA-256 \texttt{fea5ca29\ldots}. All seeds are 2430, bootstrap resamples use 10{,}000 draws, and every experiment writes a new output directory and refuses to overwrite one.
@@ -74,5 +125,7 @@ SPICE~\cite{lyu2026spice} is not public, so we rebuilt its predictor from the pa
 \textbf{Main sweep.} One session per cache size, 10 prompts $\times$ 3 repetitions, 24 tokens, modes interleaved per prompt: \path{scripts/run/sweep_main_run.sh} (seven sizes and held-out sessions at 4\% and 16\%), \path{sweep_fine_run.sh} (four more sizes) and \path{sweep_heldout614_run.sh} (held-out, 10\%), about 10\,GPU-hours in total including a $\sim$9\,min model load per session. Capacities above 1{,}023 slots need \texttt{-{}-page-slots 992 -{}-kv-cache-memory-bytes 2147483648}. Replay: \texttt{python -m baselines.policy.replay -{}-suite final -{}-split validation}.
 
 \textbf{Our policy.} Eviction-model training: \path{baselines/policy/learned_train.py} and \path{learned_mlp.py}; replay: \path{baselines/policy/draft_evict_study.py}; live: \path{benchmarks/capacity_experiment.py} with mode \path{new_resid@resid_cal_enu_la1+lrn} (\texttt{+lrnnd}: no-draft control) and \texttt{-{}-learned-gpu}. Sweep: \path{scripts/run/sweep_final_run.sh} (about 4\,GPU-hours); held-out comparison: \path{scripts/run/live_learned_run.sh} (about 3.5\,GPU-hours); analysis: \path{benchmarks/sweep_analysis_final.py}.
+
+\textbf{Follow-up checks.} Run scripts and analysis outputs are in \path{docs/results/followup_20261215/} (\path{paired_final_run.sh}, \path{followup_run.sh} to \path{followup5_run.sh}, \path{analyze_followup.py}, \path{perlayer_xs.py}), with a description of every run in \path{docs/results/final_report_followup_runs.md}; about 25\,GPU-hours on the first machine. Per-layer pools use \texttt{-{}-page-slots 13} or \texttt{20}, the warm cache \texttt{-{}-warm}. The additional replays use the same modules as \cref{tab:replay} with \texttt{-{}-capacities 369,614,737,860} and \texttt{-{}-split test}. Tables: \path{reports/final/make_followup_tables.py}.
 
 \textbf{Checks that gate every row.} Output tokens and speculative work equal the default's, Belady rows must replay every recorded call with zero fallbacks, and CPU replays and live runs share the scheduler code. We never ran CPU replays while a timed session was running.

@@ -26,6 +26,8 @@ def cell(r, bold=False):
 def main_table(rows):
     live = get(rows, kind='live', tokens=24)
     slots = sorted({r['slots'] for r in live})
+    extra = OUT / 'followup_top8.json'   # draft top-8 at the sizes the main sweep skipped (make_followup_tables.py)
+    extra = json.load(open(extra)) if extra.exists() else {}
     lines = ['\\begin{tabular}{rrrccccc}', '\\toprule',
              'Cache & Slots & Default (s) & ' + HEAD + ' \\\\', '\\midrule']
     for s in slots:
@@ -33,6 +35,8 @@ def main_table(rows):
         cells = []
         for m, _ in MODES:
             r = get(live, slots=s, mode=m)
+            if not r and extra.get(str(s), {}).get('mode') == m:
+                r = [extra[str(s)]]
             cells.append(cell(r[0], bold=(m == OURS)) if r else '--')
         lines.append(f"{100 * s / TOTAL:.1f}\\% & {s} & {d['mean_latency_ms'] / 1000:.2f} & " + ' & '.join(cells) + ' \\\\')
     lines += ['\\bottomrule', '\\end{tabular}']

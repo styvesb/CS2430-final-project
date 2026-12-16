@@ -1,0 +1,111 @@
+# Chain 5 (followup5_run.sh), 2026-12-16. Team bootstrap: 10,000 resamples over prompts, rng 2430.
+# python3 analyze_followup.py heldout71/slots{246,614,983} flat_equal_tok96/slots{624,960}; python3 perlayer_xs.py perlayer_tok96/slots624 flat_equal_tok96/slots624 perlayer_tok96/slots960 flat_equal_tok96/slots960
+== heldout71/slots246: slots 246, [24] tokens, 426 of 426 rows used, 71 prompts, prompts with a token mismatch across modes/repetitions: 0
+  default    mean latency  10.97 s (first token  2.04 s)  copies/request   13674.1  prefetch copies/request     0.0 (never used   0.0)
+  ENU        mean latency   9.54 s (first token  2.04 s)  copies/request   11565.1  prefetch copies/request     0.0 (never used   0.0)
+  adm+ENU    mean latency   9.25 s (first token  2.04 s)  copies/request   11576.2  prefetch copies/request  1651.3 (never used  34.4)
+  final      mean latency   9.09 s (first token  2.04 s)  copies/request   11243.9  prefetch copies/request  1347.7 (never used  27.5)
+  top8+LRU   mean latency  10.32 s (first token  2.04 s)  copies/request   13247.4  prefetch copies/request  4022.5 (never used 475.9)
+  no-draft   mean latency   9.29 s (first token  2.04 s)  copies/request   11590.9  prefetch copies/request  1668.3 (never used  36.4)
+  ENU       / default  latency 0.869 [0.863, 0.875]  faster on 71/71  copies 0.846
+  adm+ENU   / default  latency 0.843 [0.838, 0.848]  faster on 71/71  copies 0.847
+  final     / default  latency 0.829 [0.825, 0.833]  faster on 71/71  copies 0.822
+  top8+LRU  / default  latency 0.941 [0.937, 0.945]  faster on 70/71  copies 0.969
+  no-draft  / default  latency 0.847 [0.842, 0.851]  faster on 71/71  copies 0.848
+  adm+ENU   / ENU      latency 0.970 [0.968, 0.972]  faster on 71/71  copies 1.001
+  final     / ENU      latency 0.954 [0.949, 0.958]  faster on 71/71  copies 0.972
+  top8+LRU  / ENU      latency 1.082 [1.074, 1.091]  faster on 0/71  copies 1.145
+  no-draft  / ENU      latency 0.974 [0.972, 0.977]  faster on 69/71  copies 1.002
+  final     / adm+ENU  latency 0.984 [0.981, 0.986]  faster on 68/71  copies 0.971
+  top8+LRU  / adm+ENU  latency 1.116 [1.110, 1.123]  faster on 0/71  copies 1.144
+  no-draft  / adm+ENU  latency 1.005 [1.004, 1.005]  faster on 7/71  copies 1.001
+  top8+LRU  / final    latency 1.135 [1.130, 1.140]  faster on 0/71  copies 1.178
+  no-draft  / final    latency 1.021 [1.019, 1.024]  faster on 0/71  copies 1.031
+== heldout71/slots614: slots 614, [24] tokens, 426 of 426 rows used, 71 prompts, prompts with a token mismatch across modes/repetitions: 0
+  default    mean latency  10.92 s (first token  2.03 s)  copies/request   13664.9  prefetch copies/request     0.0 (never used   0.0)
+  ENU        mean latency   7.82 s (first token  2.04 s)  copies/request    9161.9  prefetch copies/request     0.0 (never used   0.0)
+  adm+ENU    mean latency   7.62 s (first token  2.04 s)  copies/request    9168.5  prefetch copies/request  1048.1 (never used  24.1)
+  final      mean latency   7.28 s (first token  2.04 s)  copies/request    8565.5  prefetch copies/request   759.9 (never used  15.2)
+  top8+LRU   mean latency   9.20 s (first token  2.03 s)  copies/request   11633.0  prefetch copies/request  2408.3 (never used 292.2)
+  no-draft   mean latency   7.61 s (first token  2.04 s)  copies/request    9114.8  prefetch copies/request  1041.7 (never used  28.7)
+  ENU       / default  latency 0.716 [0.704, 0.729]  faster on 71/71  copies 0.670
+  adm+ENU   / default  latency 0.698 [0.687, 0.708]  faster on 71/71  copies 0.671
+  final     / default  latency 0.667 [0.659, 0.675]  faster on 71/71  copies 0.627
+  top8+LRU  / default  latency 0.842 [0.837, 0.848]  faster on 71/71  copies 0.851
+  no-draft  / default  latency 0.697 [0.687, 0.706]  faster on 71/71  copies 0.667
+  adm+ENU   / ENU      latency 0.974 [0.972, 0.977]  faster on 66/71  copies 1.001
+  final     / ENU      latency 0.931 [0.923, 0.939]  faster on 69/71  copies 0.935
+  top8+LRU  / ENU      latency 1.176 [1.159, 1.193]  faster on 0/71  copies 1.270
+  no-draft  / ENU      latency 0.972 [0.967, 0.978]  faster on 63/71  copies 0.995
+  final     / adm+ENU  latency 0.955 [0.950, 0.961]  faster on 68/71  copies 0.934
+  top8+LRU  / adm+ENU  latency 1.207 [1.192, 1.222]  faster on 0/71  copies 1.269
+  no-draft  / adm+ENU  latency 0.998 [0.995, 1.001]  faster on 35/71  copies 0.994
+  top8+LRU  / final    latency 1.263 [1.252, 1.274]  faster on 0/71  copies 1.358
+  no-draft  / final    latency 1.045 [1.041, 1.049]  faster on 0/71  copies 1.064
+== heldout71/slots983: slots 983, [24] tokens, 426 of 426 rows used, 71 prompts, prompts with a token mismatch across modes/repetitions: 0
+  default    mean latency   7.13 s (first token  2.04 s)  copies/request    8275.8  prefetch copies/request     0.0 (never used   0.0)
+  ENU        mean latency   6.68 s (first token  2.04 s)  copies/request    7519.0  prefetch copies/request     0.0 (never used   0.0)
+  adm+ENU    mean latency   6.54 s (first token  2.04 s)  copies/request    7526.1  prefetch copies/request   720.8 (never used  18.7)
+  final      mean latency   6.23 s (first token  2.04 s)  copies/request    6981.0  prefetch copies/request   526.6 (never used  10.3)
+  top8+LRU   mean latency   6.85 s (first token  2.04 s)  copies/request    8211.7  prefetch copies/request  1435.6 (never used 152.3)
+  no-draft   mean latency   6.50 s (first token  2.04 s)  copies/request    7422.0  prefetch copies/request   676.6 (never used  21.8)
+  ENU       / default  latency 0.938 [0.929, 0.947]  faster on 69/71  copies 0.909
+  adm+ENU   / default  latency 0.918 [0.911, 0.926]  faster on 70/71  copies 0.909
+  final     / default  latency 0.875 [0.870, 0.880]  faster on 70/71  copies 0.844
+  top8+LRU  / default  latency 0.961 [0.958, 0.965]  faster on 68/71  copies 0.992
+  no-draft  / default  latency 0.912 [0.907, 0.918]  faster on 70/71  copies 0.897
+  adm+ENU   / ENU      latency 0.979 [0.976, 0.982]  faster on 65/71  copies 1.001
+  final     / ENU      latency 0.933 [0.925, 0.941]  faster on 68/71  copies 0.928
+  top8+LRU  / ENU      latency 1.025 [1.015, 1.036]  faster on 19/71  copies 1.092
+  no-draft  / ENU      latency 0.972 [0.967, 0.979]  faster on 59/71  copies 0.987
+  final     / adm+ENU  latency 0.953 [0.946, 0.959]  faster on 68/71  copies 0.928
+  top8+LRU  / adm+ENU  latency 1.047 [1.039, 1.056]  faster on 6/71  copies 1.091
+  no-draft  / adm+ENU  latency 0.993 [0.989, 0.997]  faster on 45/71  copies 0.986
+  top8+LRU  / final    latency 1.099 [1.094, 1.104]  faster on 0/71  copies 1.176
+  no-draft  / final    latency 1.043 [1.039, 1.047]  faster on 0/71  copies 1.063
+== flat_equal_tok96/slots624: slots 624, [96] tokens, 90 of 90 rows used, 30 prompts, prompts with a token mismatch across modes/repetitions: 0
+  default    mean latency  37.34 s (first token  2.07 s)  copies/request   46160.2  prefetch copies/request     0.0 (never used   0.0)
+  ENU        mean latency  24.20 s (first token  2.07 s)  copies/request   27192.0  prefetch copies/request     0.0 (never used   0.0)
+  final      mean latency  22.11 s (first token  2.07 s)  copies/request   24756.5  prefetch copies/request  2822.7 (never used  67.8)
+  ENU       / default  latency 0.648 [0.630, 0.663]  faster on 30/30  copies 0.589
+  final     / default  latency 0.592 [0.581, 0.602]  faster on 30/30  copies 0.536
+  final     / ENU      latency 0.914 [0.903, 0.925]  faster on 29/30  copies 0.910
+== flat_equal_tok96/slots960: slots 960, [96] tokens, 90 of 90 rows used, 30 prompts, prompts with a token mismatch across modes/repetitions: 0
+  default    mean latency  21.51 s (first token  2.07 s)  copies/request   23711.7  prefetch copies/request     0.0 (never used   0.0)
+  ENU        mean latency  19.83 s (first token  2.07 s)  copies/request   20921.3  prefetch copies/request     0.0 (never used   0.0)
+  final      mean latency  17.99 s (first token  2.07 s)  copies/request   18552.3  prefetch copies/request  1904.4 (never used  39.8)
+  ENU       / default  latency 0.922 [0.908, 0.935]  faster on 30/30  copies 0.882
+  final     / default  latency 0.836 [0.827, 0.846]  faster on 29/30  copies 0.782
+  final     / ENU      latency 0.907 [0.896, 0.920]  faster on 29/30  copies 0.887
+== per-layer perlayer_tok96/slots624 (624 slots) vs single pool flat_equal_tok96/slots624 (624 slots), 30 prompts, whole request; token mismatches 0/0
+  per-layer   default   31.42 s  (first token  5.81 s)  copies/request   34353.7
+  single pool default   37.34 s  (first token  2.07 s)  copies/request   46160.2
+  single pool ENU       24.20 s  (first token  2.07 s)  copies/request   27192.0
+  single pool final     22.11 s  (first token  2.07 s)  copies/request   24756.5
+  per-layer default / single-pool default 0.841 [0.802, 0.882]
+  per-layer default / single-pool ENU 1.299 [1.253, 1.349]
+  per-layer default / single-pool final 1.421 [1.366, 1.481]
+== per-layer perlayer_tok96/slots624 (624 slots) vs single pool flat_equal_tok96/slots624 (624 slots), 30 prompts, time after the first token; token mismatches 0/0
+  per-layer   default   25.61 s  (first token  5.81 s)  copies/request   34353.7
+  single pool default   35.28 s  (first token  2.07 s)  copies/request   46160.2
+  single pool ENU       22.12 s  (first token  2.07 s)  copies/request   27192.0
+  single pool final     20.03 s  (first token  2.07 s)  copies/request   24756.5
+  per-layer default / single-pool default 0.726 [0.712, 0.738]
+  per-layer default / single-pool ENU 1.157 [1.142, 1.175]
+  per-layer default / single-pool final 1.278 [1.268, 1.289]
+== per-layer perlayer_tok96/slots960 (960 slots) vs single pool flat_equal_tok96/slots960 (960 slots), 30 prompts, whole request; token mismatches 0/0
+  per-layer   default   22.12 s  (first token  4.28 s)  copies/request   23966.1
+  single pool default   21.51 s  (first token  2.07 s)  copies/request   23711.7
+  single pool ENU       19.83 s  (first token  2.07 s)  copies/request   20921.3
+  single pool final     17.99 s  (first token  2.07 s)  copies/request   18552.3
+  per-layer default / single-pool default 1.028 [0.989, 1.070]
+  per-layer default / single-pool ENU 1.115 [1.075, 1.160]
+  per-layer default / single-pool final 1.230 [1.180, 1.282]
+== per-layer perlayer_tok96/slots960 (960 slots) vs single pool flat_equal_tok96/slots960 (960 slots), 30 prompts, time after the first token; token mismatches 0/0
+  per-layer   default   17.83 s  (first token  4.28 s)  copies/request   23966.1
+  single pool default   19.44 s  (first token  2.07 s)  copies/request   23711.7
+  single pool ENU       17.75 s  (first token  2.07 s)  copies/request   20921.3
+  single pool final     15.91 s  (first token  2.07 s)  copies/request   18552.3
+  per-layer default / single-pool default 0.917 [0.910, 0.924]
+  per-layer default / single-pool ENU 1.004 [0.991, 1.019]
+  per-layer default / single-pool final 1.121 [1.107, 1.134]
