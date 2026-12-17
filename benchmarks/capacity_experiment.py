@@ -600,6 +600,7 @@ def main():
     p.add_argument('--learned-gpu', action='store_true', help='evaluate the pass-start (AHEAD) scorer on the GPU')
     p.add_argument('--eviction-rule', default='lru', choices=['lru', 'enu', 'enu_next'])
     p.add_argument('--eviction-decay', type=float, default=0.9)
+    p.add_argument('--wait', action='store_true', help='demo: after the model loads, wait for Enter before running any request')
     p.add_argument('--page-slots', type=int, default=0, help='split the pool into pages of this many slots (0 = one pool)')
     a = p.parse_args()
     assert a.gamma == 2 or a.modes == 'demand', 'only demand mode is defined for other speculation depths'
@@ -674,6 +675,9 @@ def main():
                   worker_extension_cls='capacity_experiment.TimelineWorker')
         startup = time.perf_counter() - started
         print('STARTUP_SECONDS', round(startup, 1), flush=True)
+        if a.wait:
+            input('\n=== Model loaded. Press Enter to start the requests. ===\n')
+            print('REQUESTS_START', flush=True)
 
         def execute(mode, prompt, length, kind, repeat, path, reference=None, preserve=False):
             params = SamplingParams(temperature=0, max_tokens=length, ignore_eos=True, seed=2430, output_kind=RequestOutputKind.CUMULATIVE)
